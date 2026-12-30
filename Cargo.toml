@@ -1,0 +1,101 @@
+[package]
+name = "school-bell"
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+description = "School Bell Automation v2 — aplikasi bel sekolah otomatis untuk GNU/Linux (Rust)"
+repository = "https://github.com/kholif18/school-bell"
+
+[[bin]]
+name = "school-bell"
+path = "src/main.rs"
+
+[lib]
+name = "school_bell"
+path = "src/lib.rs"
+
+[features]
+default = ["web"]
+web = ["axum", "tokio"]
+
+[dependencies]
+# GUI native (egui + glow). Sengaja pinned: API egui berubah cepat antar versi.
+eframe = "0.29"
+# Database SQLite (ter-bundle, tanpa perlu sqlite3 sistem)
+rusqlite = { version = "0.32", features = ["bundled"] }
+# Audio MP3/WAV/OGG lewat ALSA/PipeWire
+rodio = "0.19"
+# Waktu & zona waktu (default config: Asia/Jakarta, kompatibel v1 Python)
+chrono = { version = "0.4", features = ["serde", "clock"] }
+chrono-tz = "0.10"
+# Path XDG GNU/Linux (~/.config, ~/.local/share)
+dirs = "5.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Web dashboard opsional (feature "web", default aktif): bind :5000 di LAN.
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "time", "net", "sync", "macros"] }
+rfd = "0.15"
+qrcode = { version = "0.15.0", default-features = false }
+# Klien HTTP blocking untuk sinkron kalender libur (.ics) di Pengaturan:
+# ringan, TLS rustls murni (tanpa dependensi sistem seperti OpenSSL).
+ureq = "2"
+# Dekode gambar QRIS donasi (JPEG) untuk jendela Help — hanya decoder.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# Ikon tray sistem GNU/Linux (StatusNotifierItem/KDE) seperti tray v1;
+# blocking API = thread sendiri, tanpa mengganggu event loop egui.
+ksni = { version = "0.4", features = ["blocking"] }
+# Notifikasi desktop saat bel berbunyi (padanan pesan tray v1).
+notify-rust = "4"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+strip = true
+
+# Metadata paket .deb (cargo-deb) dan .rpm (cargo-generate-rpm) — dipakai
+# packaging/build-packages.sh. Aset program dipasang di /usr/share
+# (binary menemukannya lewat ../share dari folder executable).
+[package.metadata.deb]
+maintainer = "Ravaa Creative"
+section = "education"
+priority = "optional"
+depends = "libc6, libgcc-s1, libasound2"
+
+[[package.metadata.deb.assets]]
+source = "target/release/school-bell"
+dest = "/usr/bin/school-bell"
+mode = "755"
+
+[[package.metadata.deb.assets]]
+source = "assets/audio/**/*"
+dest = "/usr/share/school-bell/assets/audio"
+
+[[package.metadata.deb.assets]]
+source = "assets/icons/schoolbell.png"
+dest = "/usr/share/icons/hicolor/512x512/apps/schoolbell.png"
+mode = "644"
+
+[[package.metadata.deb.assets]]
+source = "packaging/school-bell.desktop"
+dest = "/usr/share/applications/school-bell.desktop"
+mode = "644"
+
+[package.metadata.generate-rpm]
+license = "MIT"
+summary = "School Bell Automation v2 — aplikasi bel sekolah otomatis untuk GNU/Linux (Rust)"
+release = "1"
+assets = [
+    { source = "target/release/school-bell", dest = "/usr/bin/school-bell", mode = "755" },
+    { source = "assets/audio/**/*", dest = "/usr/share/school-bell/assets/audio/", mode = "644" },
+    { source = "assets/icons/schoolbell.png", dest = "/usr/share/icons/hicolor/512x512/apps/schoolbell.png", mode = "644" },
+    { source = "packaging/school-bell.desktop", dest = "/usr/share/applications/school-bell.desktop", mode = "644" },
+]

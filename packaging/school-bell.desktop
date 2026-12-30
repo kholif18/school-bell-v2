@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=School Bell Automation
+Comment=Bel sekolah otomatis (School Bell v2, Rust)
+Exec=school-bell
+Icon=schoolbell
+Terminal=false
+Categories=Education;Utility;
+StartupNotify=true

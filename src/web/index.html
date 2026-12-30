@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/favicon.ico">
+<title>Ravaa Bell — Dashboard Web</title>
+<style>
+/* Tema Ravaa Bell (DESIGN.md): token sama dengan GUI egui.
+   Bawaan dark-v1; JS mengganti variabel sesuai tema dari /api/settings. */
+:root{
+  --bg:#1a1c23; --surface:#242630; --surface-low:#1e2028;
+  --text:#e2e8f0; --muted:#8ca3b9; --primary:#3b82f6; --on-primary:#ffffff;
+  --primary-container:#2563eb; --on-primary-container:#ffffff;
+  --error:#f87171; --error-container:#b91c1c; --on-error-container:#ffffff;
+  --success-container:#065f46; --on-success-container:#6ee7b7;
+  --outline:#323540; --radius:16px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Open Sans",system-ui,"Segoe UI",sans-serif;color:var(--text);
+  background:var(--bg);font-size:16px;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+
+header{padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  border-bottom:1px solid var(--outline);background:var(--surface);position:sticky;top:0;z-index:10}
+header .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:.4px}
+header .brand .muted{font-weight:400;font-size:14px;opacity:.75;letter-spacing:0}
+.appbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.pill{border-radius:999px;padding:6px 16px;font-size:14px;font-weight:700;background:var(--success-container);color:var(--on-success-container)}
+.pill.off{background:var(--error-container);color:var(--on-error-container)}
+.appbar .muted{color:var(--muted);font-size:14px}
+.appbar select{background:var(--surface-low);color:var(--text);border:1px solid var(--outline);border-radius:10px;padding:6px 10px;font-size:14px;cursor:pointer}
+.appbar button{background:transparent;color:var(--muted);border:1px solid var(--outline);border-radius:10px;padding:6px 12px;font-size:14px;cursor:pointer}
+.appbar button:hover{background:var(--surface-low);color:var(--text)}
+.appbar button.active{border-color:var(--primary);color:var(--primary)}
+
+.wrap{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+aside{width:250px;background:var(--surface);border-right:1px solid var(--outline);display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto}
+aside .nav{padding:20px 16px;display:flex;flex-direction:column;gap:6px}
+aside .nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;color:var(--text);text-decoration:none;font-size:15px;font-weight:600}
+aside .nav a:hover{background:var(--surface-low)}
+aside .nav a.active{background:var(--primary-container);color:var(--on-primary-container)}
+aside .nav .sep{height:1px;background:var(--outline);margin:14px 0;opacity:.4}
+aside .foot{margin-top:auto;padding:16px;font-size:13px;color:var(--mixed,var(--mixed));border-top:1px solid var(--outline)}
+aside .foot .mixed{color:var(--muted)}
+aside .foot div{margin-top:6px}
+
+main{flex:1;min-height:0;min-width:0;overflow-y:auto;padding:24px;background:var(--bg)}
+.page{display:none}
+.page.active{display:block}
+.page h2{font-size:20px;margin:0 0 12px;font-weight:700;display:flex;align-items:center;gap:8px}
+.page h2 .muted{font-weight:400;font-size:14px;opacity:.75;letter-spacing:0}
+.card{background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);padding:18px;margin-bottom:16px}
+.muted{color:var(--muted);font-size:14px}
+.big{font-size:56px;font-weight:700;letter-spacing:-.5px;line-height:1.05}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.row label{display:inline-flex;gap:8px;align-items:center}
+button{background:var(--primary);color:var(--on-primary);border:0;border-radius:10px;min-height:40px;
+  padding:10px 16px;cursor:pointer;font-size:16px;font-weight:700;transition:transform .08s ease, filter .15s ease}
+button:hover{filter:brightness(1.08)} button:active{transform:scale(.98)}
+button.secondary{background:var(--surface-low);color:var(--text);border:1px solid var(--outline)}
+button.danger{background:var(--error-container);color:var(--on-error-container)}
+button.small{min-height:34px;padding:6px 12px;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--outline);text-align:left;vertical-align:middle}
+th{color:var(--muted);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+input[type=range]{accent-color:var(--primary)}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--primary);vertical-align:-3px;cursor:pointer}
+input,select{background:var(--surface-low);color:var(--text);border:1px solid var(--outline);border-radius:10px;padding:9px 12px;font-size:15px}
+input:focus,select:focus{outline:2px solid var(--primary);outline-offset:1px}
+label{font-size:15px}
+h3{margin:0 0 6px;font-size:20px}
+.days{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}
+.days label{display:inline-flex;gap:6px;align-items:center}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:10px}
+.formgrid label{display:grid;gap:6px;font-weight:600}
+.formmsg{color:var(--error);font-size:14px;margin-top:8px;min-height:18px}
+.okmsg{color:var(--on-success-container);font-size:14px;margin-top:8px;min-height:18px}
+.hint{color:var(--muted);font-size:13px;margin-top:4px}
+.empty{padding:18px;color:var(--muted);font-size:15px}
+/* Tabel lebar di layar sempit digulir menyamping di dalam kartunya,
+   bukan meluber keluar kartu. */
+#schedWrap,#histWrap{overflow-x:auto}
+@media (max-width:860px){
+  .wrap{flex-direction:column}
+  aside{width:100%;height:auto;border-right:none;border-bottom:1px solid var(--outline)}
+  aside .nav{flex-direction:row;overflow-x:auto;padding:12px 16px;gap:8px}
+  aside .nav a{white-space:nowrap}
+  aside .nav .sep{display:none}
+  aside .foot{display:none}
+  main{padding:16px}
+}
+</style></head><body>
+<header>
+  <div class="brand">Ravaa Bell<span class="muted">Dashboard web</span></div>
+  <div class="appbar">
+    <span id="statusPill" class="pill off">memuat…</span>
+    <span class="muted" id="clockBar">--:--:--</span>
+    <span class="muted" id="nextBellBar">Bel berikutnya: —</span>
+    <span class="muted" id="activeProfileBar">Profil aktif: —</span>
+    <select id="profileBar" aria-label="Pilih profil"></select>
+  </div>
+</header>
+<div class="wrap">
+  <aside>
+    <div class="nav">
+      <a href="#" data-page="page-dashboard" class="nav-item active">Dashboard</a>
+      <a href="#" data-page="page-jadwal" class="nav-item">Jadwal</a>
+      <a href="#" data-page="page-profil" class="nav-item">Profil</a>
+      <a href="#" data-page="page-pengaturan" class="nav-item">Pengaturan</a>
+      <a href="#" data-page="page-riwayat" class="nav-item">Riwayat</a>
+    </div>
+    <div class="sep"></div>
+    <div class="foot">
+      <div class="mixed">Ravaa Bell v2.0.0</div>
+      <div id="appHost" class="mixed"></div>
+      <div class="mixed">© <span id="appYear">2026</span> Ravaa Creative. All rights reserved.</div>
+    </div>
+  </aside>
+  <main>
+    <!-- Dashboard -->
+    <section class="page active" id="page-dashboard">
+      <h2>Dashboard<span class="muted">· status sistem</span></h2>
+      <section class="card">
+        <div class="row" style="flex-direction:column;align-items:flex-start;gap:10px">
+          <div class="big" id="clock">--:--:--</div>
+          <div id="nextBell" class="muted">Bel berikutnya: —</div>
+          <div id="activeProfile" class="muted">Profil aktif: —</div>
+        </div>
+      </section>
+      <section class="card">
+        <h3>Kontrol sistem</h3>
+        <div class="row">
+          <button id="btnStart">Mulai Sistem</button>
+          <button id="btnStop" class="danger">Berhenti</button>
+          <button id="btnTest" class="secondary">Test Bel Manual</button>
+          <button id="btnStopBell" class="secondary">Stop Bel</button>
+        </div>
+        <div class="hint">Test bel memutar nada default (kosong = nada bawaan). Stop mematikan bel yang sedang berbunyi.</div>
+      </section>
+      <section class="card">
+        <h3>Pengaturan cepat</h3>
+        <div class="row">
+          <label>Volume <span id="volVal">80</span>%</label>
+          <input id="volume" type="range" min="0" max="100" value="80">
+          <label><input id="autostart" type="checkbox"> Jalankan otomatis saat PC dinyalakan</label>
+        </div>
+        <div class="hint">Perubahan autostart langsung diterapkan (sama persis dengan menu Pengaturan di aplikasi desktop).</div>
+      </section>
+    </section>
+
+    <!-- Jadwal -->
+    <section class="page" id="page-jadwal">
+      <h2>Jadwal<span class="muted">· atur bel per profil</span></h2>
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <div>
+            <label>Profil <select id="profileSelect"></select></label>
+            <span id="activeBadge" class="pill" hidden>Profil aktif</span>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button id="btnActivateProfile" class="secondary">Aktifkan Profil Ini</button>
+            <button id="btnNewProfile">Tambah Profil</button>
+          </div>
+        </div>
+        <div id="profileMsg" class="formmsg"></div>
+      </section>
+      <section class="card">
+        <h3 id="formTitle">Tambah Jadwal</h3>
+        <div class="hint">Centang pada kolom Aktif menyalakan/mematikan bel jadwal itu. Hapus selalu dua kali klik (klik kedua untuk meyakinkan).</div>
+        <div id="schedWrap" class="muted">memuat…</div>
+        <div class="formgrid">
+          <label>Nama bel <input id="fName" type="text" placeholder="contoh: Pelajaran 1 dimulai"></label>
+          <label>Jam mulai (24 jam) <input id="fTime" type="time" value="07:00"></label>
+          <label>Menit <input id="fDuration" type="number" min="1" max="600" value="40"></label>
+          <label>Suara (path file di komputer sekolah) <input id="fAudio" type="text" placeholder="kosong = bel default, contoh: /home/.../audio/bel.mp3"></label>
+        </div>
+        <div class="hint">Berbunyi pada hari:</div>
+        <div class="days" id="fDays">
+          <label><input type="checkbox" value="0">Senin</label>
+          <label><input type="checkbox" value="1">Selasa</label>
+          <label><input type="checkbox" value="2">Rabu</label>
+          <label><input type="checkbox" value="3">Kamis</label>
+          <label><input type="checkbox" value="4">Jumat</label>
+          <label><input type="checkbox" value="5">Sabtu</label>
+          <label><input type="checkbox" value="6">Minggu</label>
+        </div>
+        <div class="row">
+          <label><input id="fActive" type="checkbox" checked> Aktif (bel berbunyi)</label>
+          <button id="btnTestForm" class="secondary">Tes Suara</button>
+        </div>
+        <div class="row">
+          <button id="btnSaveSchedule">Simpan Jadwal</button>
+          <button id="btnCancelEdit" class="secondary" hidden>Batal Ubah</button>
+        </div>
+        <div id="formMsg" class="formmsg"></div>
+        <div id="formOk" class="okmsg"></div>
+      </section>
+    </section>
+
+    <!-- Profil -->
+    <section class="page" id="page-profil">
+      <h2>Profil<span class="muted">· kelola profil jadwal</span></h2>
+      <section class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <div>
+            <label>Profil <select id="profileSelect2"></select></label>
+            <span id="activeBadge2" class="pill" hidden>Profil aktif</span>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button id="btnActivateProfile2" class="secondary">Aktifkan Profil Ini</button>
+            <button id="btnDeleteProfile2" class="danger">Hapus Profil</button>
+          </div>
+        </div>
+        <div class="row">
+          <input id="renameProfile2" type="text" placeholder="Nama profil terpilih" size="26">
+          <button id="btnRenameProfile2" class="secondary">Ubah Nama</button>
+        </div>
+        <div class="row">
+          <input id="newProfile2" type="text" placeholder="Nama profil baru, contoh: Ramadhan" size="30">
+          <button id="btnCreateProfile2">Tambah Profil</button>
+        </div>
+        <div id="profileMsg2" class="formmsg"></div>
+        <div class="hint">Setiap profil punya jadwal sendiri. Hapus profil akan menghapus jadwal di dalamnya. Minimal satu profil harus tetap ada.</div>
+      </section>
+    </section>
+
+    <!-- Pengaturan -->
+    <section class="page" id="page-pengaturan">
+      <h2>Pengaturan<span class="muted">· tema, volume, autostart</span></h2>
+      <section class="card">
+        <h3>Tema tampilan</h3>
+        <div class="row" id="themeRow" style="gap:10px"></div>
+        <div class="hint">Tema web mengikuti tema aplikasi desktop. Pilihannya: Gelap, Gelap v1, Terang.</div>
+      </section>
+      <section class="card">
+        <h3>Volume & autostart</h3>
+        <div class="row">
+          <label>Volume bel <span id="volVal2">80</span>%</label>
+          <input id="volume2" type="range" min="0" max="100" value="80">
+        </div>
+        <div class="row">
+          <label><input id="autostart2" type="checkbox"> Jalankan otomatis saat PC dinyalakan</label>
+        </div>
+        <div class="hint">File autostart dibuat/dihapus di ~/.config/autostart/school-bell.desktop sesuai toggle ini.</div>
+      </section>
+      <section class="card">
+        <h3>Zona waktu &amp; nada Bel Pulang</h3>
+        <div class="row">
+          <label>Zona waktu <input id="tzInput" type="text" placeholder="Asia/Jakarta" size="22"></label>
+          <button id="btnSaveTz" class="secondary">Simpan Zona Waktu</button>
+        </div>
+        <div class="row">
+          <label>Nada Bel Pulang (path file; kosong = nada bawaan) <input id="pulangAudio" type="text" placeholder="kosong = ikut nada bawaan" size="42"></label>
+          <button id="btnSavePulang" class="secondary">Simpan Nada</button>
+          <button id="btnTestPulang" class="secondary">Tes Nada</button>
+        </div>
+        <div id="settingsMsg" class="okmsg"></div>
+        <div id="webInfo" class="hint"></div>
+      </section>
+    </section>
+
+    <!-- Riwayat -->
+    <section class="page" id="page-riwayat">
+      <h2>Riwayat bel<span class="muted">· 10 terakhir</span></h2>
+      <section class="card">
+        <div id="histWrap" class="muted">memuat…</div>
+      </section>
+    </section>
+  </main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const HARI=["Sen","Sel","Rab","Kam","Jum","Sab","Min"];
+const THEMES={
+  "dark":{bg:"#121314",surface:"#202122","surface-low":"#191a1b",text:"#bbbebf",muted:"#a1a5a8",primary:"#297aa0","on-primary":"#ffffff","primary-container":"#276782","on-primary-container":"#d6eef9",error:"#f48771","error-container":"#3a1d1d","on-error-container":"#f48771","success-container":"#1c2b21","on-success-container":"#73c991",outline:"#333536","color-scheme":"dark"},
+  "dark-v1":{bg:"#1a1c23",surface:"#242630","surface-low":"#1e2028",text:"#e2e8f0",muted:"#8ca3b9",primary:"#3b82f6","on-primary":"#ffffff","primary-container":"#2563eb","on-primary-container":"#ffffff",error:"#f87171","error-container":"#b91c1c","on-error-container":"#ffffff","success-container":"#065f46","on-success-container":"#6ee7b7",outline:"#323540","color-scheme":"dark"},
+  "light":{bg:"#f5f7fb",surface:"#ffffff","surface-low":"#f8fafc",text:"#1a2634",muted:"#64748b",primary:"#3b82f6","on-primary":"#ffffff","primary-container":"#dbeafe","on-primary-container":"#1d4ed8",error:"#dc2626","error-container":"#fee2e2","on-error-container":"#b91c1c","success-container":"#d1fae5","on-success-container":"#065f46",outline:"#e2e8f0","color-scheme":"light"}
+};
+let currentTheme=null;
+function applyTheme(name){
+  const t=THEMES[name]||THEMES["dark-v1"];
+  const root=document.documentElement.style;
+  for(const k in t) root.setProperty("--"+k,t[k]);
+  currentTheme=name;
+  renderThemeButtons();
+}
+async function api(path,opts){const r=await fetch(path,{headers:{"Content-Type":"application/json"},...opts});const j=await r.json();if(!j.ok)throw new Error(j.error||r.status);return j.data;}
+
+/* ---------- Navigasi halaman ---------- */
+const navItems=document.querySelectorAll(".nav-item");
+function showPage(page){
+  const el=$(page); if(!el) return;
+  document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
+  el.classList.add("active");
+  navItems.forEach(a=>{
+    a.classList.toggle("active", a.dataset.page===page);
+  });
+  // refresh konten halaman saat ditampilkan
+  if(page==="page-dashboard"){/* refresh dipanggil secara berkala */} 
+  else if(page==="page-jadwal"){refreshSchedules();}
+  else if(page==="page-profil"){refreshProfiles2();}
+  else if(page==="page-pengaturan"){refreshSettings();}
+  else if(page==="page-riwayat"){refreshHistory();}
+}
+navItems.forEach(a=>a.addEventListener("click",e=>{
+  e.preventDefault();
+  showPage(a.dataset.page);
+}));
+
+/* ---------- State ---------- */
+let profiles=[], selectedProfileId=null, schedules=[];
+let editingId=null, deleteArmedId=null, deleteProfileArmed=false;
+
+function setText(id,txt){const e=$(id);if(e)e.textContent=txt;}
+function formMsg(msg){$("formMsg").textContent=msg||"";$("formOk").textContent="";}
+function formOk(msg){$("formOk").textContent=msg||"";$("formMsg").textContent="";}
+function profileMsg(msg){$("profileMsg").textContent=msg||"";}
+function profileMsg2(msg){$("profileMsg2").textContent=msg||"";}
+
+/* ---------- Render jadwal ---------- */
+function renderSchedules(){
+  const w=$("schedWrap");
+  if(!selectedProfileId){w.textContent="Belum ada profil — tambahkan profil di halaman Profil.";return;}
+  if(!schedules.length){w.innerHTML="Belum ada jadwal pada profil ini. Isi form Tambah Jadwal di bawah, lalu klik Simpan Jadwal.";return;}
+  w.innerHTML="<table><thead><tr><th>Aktif</th><th>Jam</th><th>Nama</th><th>Hari</th><th>Menit</th><th>Suara</th><th>Aksi</th></tr></thead><tbody>"+
+    schedules.map(x=>{
+      const hari=(x.days||[]).map(d=>HARI[d]||d).join(" ");
+      const suara=x.audio_file?esc(x.audio_file.split("/").pop()):"Bel default";
+      const hapusLabel=deleteArmedId===x.id?"Yakin hapus?":"Hapus";
+      return `<tr><td><input type="checkbox" data-active-id="${x.id}" ${x.is_active?"checked":""} aria-label="Aktifkan ${esc(x.name)}"></td>`+
+        `<td>${esc(x.time)}</td><td>${esc(x.name)}</td><td>${esc(hari)}</td><td>${esc(x.duration_minutes)}</td><td>${suara}</td>`+
+        `<td><button class="secondary small" data-act="uji" data-id="${x.id}">Uji</button> `+
+        `<button class="secondary small" data-act="edit" data-id="${x.id}">Ubah</button> `+
+        `<button class="danger small" data-act="hapus" data-id="${x.id}">${hapusLabel}</button></td></tr>`;
+    }).join("")+"</tbody></table>";
+}
+
+async function refreshSchedules(){
+  if(!selectedProfileId){schedules=[];renderSchedules();return;}
+  schedules=await api("/api/schedules?profile_id="+selectedProfileId);
+  renderSchedules();
+}
+
+function fillForm(s){
+  editingId=s?s.id:null;
+  $("formTitle").textContent=s?"Ubah Jadwal":"Tambah Jadwal";
+  $("btnCancelEdit").hidden=!s;
+  $("fName").value=s?s.name:"";
+  $("fTime").value=s?s.time:"07:00";
+  $("fDuration").value=s?s.duration_minutes:40;
+  $("fAudio").value=s?(s.audio_file||""):"";
+  $("fActive").checked=s?!!s.is_active:true;
+  const days=s?(s.days||[]):[0,1,2,3,4];
+  document.querySelectorAll("#fDays input[type=checkbox]").forEach(cb=>{cb.checked=days.includes(+cb.value);});
+  formMsg("");
+}
+
+function collectForm(){
+  return {
+    name:$("fName").value.trim(),
+    time:$("fTime").value,
+    duration_minutes:+$("fDuration").value||0,
+    days:[...document.querySelectorAll("#fDays input[type=checkbox]:checked")].map(cb=>+cb.value),
+    audio_file:$("fAudio").value.trim()||null,
+    is_active:$("fActive").checked
+  };
+}
+
+/* ---------- Profil ---------- */
+/* Kontrol yang tampil di lebih dari satu halaman (select profil,
+   slider volume, centang autostart) dipasang dan disinkronkan
+   lewat helper ini — satu tempat mengubahnya, bukan tiap halaman. */
+const SEMUA_SELECT_PROFIL=["profileSelect","profileSelect2","profileBar"];
+function sinkronVolume(v){
+  if(document.activeElement!==$("volume")&&document.activeElement!==$("volume2")){$("volume").value=v;$("volume2").value=v;}
+  $("volVal").textContent=v;$("volVal2").textContent=v;
+}
+function sinkronAutostart(a){
+  if(document.activeElement!==$("autostart")&&document.activeElement!==$("autostart2")){$("autostart").checked=!!a;$("autostart2").checked=!!a;}
+}
+function isiPengaturan(st){
+  if(document.activeElement!==$("tzInput")) $("tzInput").value=st.timezone||"";
+  if(document.activeElement!==$("pulangAudio")) $("pulangAudio").value=st.manual_bell_audio||"";
+  $("webInfo").textContent="Server web: "+(st.web_enabled?"aktif":"nonaktif")+" — "+(st.web_host||"")+(st.web_port?":"+st.web_port:"");
+}
+function pilihProfil(e){
+  selectedProfileId=+e.target.value||null;editingId=null;fillForm(null);
+  refreshProfiles(true).then(()=>refreshSchedules());
+}
+async function aktifkanProfil(pesan){
+  if(!selectedProfileId){pesan("Pilih profil dulu.");return;}
+  try{await api("/api/profiles/"+selectedProfileId+"/activate",{method:"POST",body:"{}"});pesan("Profil diaktifkan.");await refresh(true);}
+  catch(err){pesan(err.message);}
+}
+function pasangVolume(id,labelId){
+  $(id).onchange=e=>{api("/api/settings",{method:"POST",body:JSON.stringify({volume:+e.target.value})});};
+  $(id).oninput=e=>{$(labelId).textContent=e.target.value;};
+}
+function pasangAutostart(id){
+  $(id).onchange=e=>{api("/api/settings",{method:"POST",body:JSON.stringify({autostart:e.target.checked})});};
+}
+
+async function refreshProfiles(keepSelection){
+  profiles=await api("/api/profiles");
+  const prev=keepSelection?selectedProfileId:null;
+  for(const sel of SEMUA_SELECT_PROFIL.map(id=>$(id))){
+    sel.innerHTML=profiles.map(p=>`<option value="${p.id}" ${p.is_active?"selected":""}>${esc(p.name)}${p.is_active?" (aktif)":""}</option>`).join("");
+  }
+  const chosen=profiles.find(p=>p.id===prev)||profiles.find(p=>p.is_active)||profiles[0];
+  selectedProfileId=chosen?chosen.id:null;
+  for(const sel of SEMUA_SELECT_PROFIL.map(id=>$(id))) if(selectedProfileId!=null) sel.value=String(selectedProfileId);
+  const active=profiles.find(p=>p.is_active);
+  $("activeBadge").hidden=!active||!chosen||active.id!==chosen.id;
+  $("activeBadge2").hidden=!active||!chosen||active.id!==chosen.id;
+    if(document.activeElement!==$("renameProfile2")) $("renameProfile2").value=chosen?chosen.name:"";
+    $("btnDeleteProfile2").textContent="Hapus Profil";
+  deleteProfileArmed=false;
+}
+
+async function refreshProfiles2(){await refreshProfiles(true);refreshSchedules();}
+
+/* ---------- Status & pengaturan ---------- */
+async function refresh(force){
+  try{
+    const s=await api("/api/status");
+    $("statusPill").textContent=s.running?"SISTEM BERJALAN":"BERHENTI";
+    $("statusPill").className="pill"+(s.running?"":" off");
+    const nb="Bel berikutnya: "+(s.next_bell?(`${s.next_bell.name} — ${s.next_bell.label}`):"tidak ada");
+    setText("nextBell",nb); setText("nextBellBar",nb);
+    const ap="Profil aktif: "+(s.active_profile||"—")+"  •  "+s.timezone;
+    setText("activeProfile",ap); setText("activeProfileBar",ap);
+    sinkronVolume(s.volume); sinkronAutostart(s.autostart);
+    const st=await api("/api/settings");
+    if(st.theme&&st.theme!==currentTheme)applyTheme(st.theme);
+    isiPengaturan(st);
+    await refreshProfiles(true);
+    try{
+      const formFocused=$("formTitle").parentElement.contains(document.activeElement)&&editingId!==null;
+      if(force||!formFocused) await refreshSchedules();
+      const h=await api("/api/history?limit=10");
+      $("histWrap").innerHTML=h.length?("<table><tr><th>Waktu</th><th>Bel</th><th>Status</th></tr>"+h.map(x=>`<tr><td>${esc(x.rang_at)}</td><td>${esc(x.schedule_name||"")}</td><td>${esc(x.status)}</td></tr>`).join("")+"</table>"):"Belum ada riwayat.";
+    }catch(e2){$("histWrap").textContent="Gagal memuat jadwal/riwayat: "+e2.message;}
+    $("appHost").textContent=s.running?"host: "+(s.bind||"—"):"host: —";
+  }catch(e){$("statusPill").textContent="tidak terhubung: "+e.message;}
+}
+async function refreshSettings(){
+  const st=await api("/api/settings");
+  if(st.theme&&st.theme!==currentTheme)applyTheme(st.theme);
+  renderThemeButtons();
+  sinkronVolume(st.volume??80); sinkronAutostart(!!st.autostart); isiPengaturan(st);
+}
+
+/* ---------- Theme buttons ---------- */
+function renderThemeButtons(){
+  const row=$("themeRow"); row.innerHTML="";
+  for(const [name,label] of [["dark","Gelap"],["dark-v1","Gelap v1"],["light","Terang"]]){
+    const b=document.createElement("button");
+    b.textContent=label; b.className=currentTheme===name?"":"secondary";
+    b.onclick=()=>{api("/api/settings",{method:"POST",body:JSON.stringify({theme:name})}).then(()=>{applyTheme(name);refresh();});};
+    row.appendChild(b);
+  }
+}
+
+/* ---------- Jadwal events ---------- */
+$("schedWrap").addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-act]");if(!b)return;
+  const id=+b.dataset.id; const sch=schedules.find(x=>x.id===id);
+  if(b.dataset.act==="uji"){
+    try{await api("/api/test-bell",{method:"POST",body:JSON.stringify({audio_file:sch?sch.audio_file:null})});formOk("Bel diuji: "+(sch?sch.name:""));}catch(err){formMsg(err.message);}
+  }else if(b.dataset.act==="edit"){
+    if(sch){fillForm(sch);$("formTitle").scrollIntoView({behavior:"smooth",block:"center"});$("fName").focus();}
+  }else if(b.dataset.act==="hapus"){
+    if(deleteArmedId!==id){deleteArmedId=id;renderSchedules();return;}
+    deleteArmedId=null;
+    try{await api("/api/schedules/"+id,{method:"DELETE"});if(editingId===id)fillForm(null);await refreshSchedules();formOk("Jadwal dihapus.");}
+    catch(err){formMsg(err.message);renderSchedules();}
+  }
+});
+$("schedWrap").addEventListener("change",async e=>{
+  const cb=e.target.closest("input[data-active-id]");if(!cb)return;
+  const id=+cb.dataset.activeId; const sch=schedules.find(x=>x.id===id); if(!sch)return;
+  try{
+    await api("/api/schedules/"+id,{method:"PUT",body:JSON.stringify({...sch,is_active:cb.checked})});
+    sch.is_active=cb.checked;
+  }catch(err){cb.checked=!cb.checked;formMsg(err.message);}
+});
+
+$("btnSaveSchedule").onclick=async()=>{
+  const body=collectForm();
+  if(!body.name){formMsg("Nama bel wajib diisi, contoh: Pelajaran 1 dimulai");return;}
+  if(!body.time){formMsg("Jam mulai wajib diisi, contoh 07:00");return;}
+  if(!body.days.length){formMsg("Pilih minimal satu hari.");return;}
+  try{
+    if(editingId){
+      await api("/api/schedules/"+editingId,{method:"PUT",body:JSON.stringify(body)});
+      formOk("Jadwal diperbarui.");
+    }else{
+      body.profile_id=selectedProfileId;
+      await api("/api/schedules",{method:"POST",body:JSON.stringify(body)});
+      formOk("Jadwal ditambahkan.");
+    }
+    fillForm(null); await refreshSchedules();
+  }catch(err){formMsg(err.message);}
+};
+$("btnCancelEdit").onclick=()=>fillForm(null);
+$("btnTestForm").onclick=async()=>{
+  try{await api("/api/test-bell",{method:"POST",body:JSON.stringify({audio_file:$("fAudio").value.trim()||null})});formOk("Suara diuji.");}
+  catch(err){formMsg(err.message);}
+};
+
+SEMUA_SELECT_PROFIL.forEach(id=>{$(id).onchange=pilihProfil;});
+$("btnActivateProfile").onclick=()=>aktifkanProfil(profileMsg);
+$("btnNewProfile").onclick=()=>{showPage("page-profil");};
+$("btnActivateProfile2").onclick=()=>aktifkanProfil(profileMsg2);
+$("btnCreateProfile2").onclick=async()=>{
+  const name=$("newProfile2").value.trim();
+  if(!name){profileMsg2("Nama profil baru wajib diisi.");return;}
+  try{const r=await api("/api/profiles",{method:"POST",body:JSON.stringify({name})});$("newProfile2").value="";selectedProfileId=r.id;await refresh(true);}
+  catch(err){profileMsg2(err.message);}
+};
+$("btnRenameProfile2").onclick=async()=>{
+  const name=$("renameProfile2").value.trim();
+  if(!selectedProfileId){profileMsg2("Pilih profil dulu.");return;}
+  if(!name){profileMsg2("Nama profil wajib diisi.");return;}
+  try{await api("/api/profiles/"+selectedProfileId,{method:"PUT",body:JSON.stringify({name})});profileMsg2("Nama profil diubah.");await refresh(true);}
+  catch(err){profileMsg2(err.message);}
+};
+$("btnDeleteProfile2").onclick=async()=>{
+  if(!selectedProfileId){profileMsg2("Pilih profil dulu.");return;}
+  if(profiles.length<=1){profileMsg2("Minimal satu profil harus ada — tidak bisa dihapus.");return;}
+  if(!deleteProfileArmed){deleteProfileArmed=true;$("btnDeleteProfile2").textContent="Yakin hapus profil ini?";return;}
+  try{await api("/api/profiles/"+selectedProfileId,{method:"DELETE"});deleteProfileArmed=false;profileMsg2("Profil dihapus.");await refresh(true);}
+  catch(err){profileMsg2(err.message);}
+};
+
+/* ---------- Kontrol sistem ---------- */
+$("btnStart").onclick=async()=>{await api("/api/start",{method:"POST"});refresh();};
+$("btnStop").onclick=async()=>{await api("/api/stop",{method:"POST"});refresh();};
+$("btnTest").onclick=async()=>{await api("/api/test-bell",{method:"POST",body:"{}"});setTimeout(refresh,800);};
+$("btnStopBell").onclick=async()=>{await api("/api/stop-bell",{method:"POST"});};
+pasangVolume("volume","volVal"); pasangVolume("volume2","volVal2");
+pasangAutostart("autostart"); pasangAutostart("autostart2");
+$("btnSaveTz").onclick=async()=>{
+  try{await api("/api/settings",{method:"POST",body:JSON.stringify({timezone:$("tzInput").value.trim()})});$("settingsMsg").textContent="Zona waktu disimpan.";refresh();}
+  catch(err){$("settingsMsg").textContent=err.message;}
+};
+$("btnSavePulang").onclick=async()=>{
+  try{await api("/api/settings",{method:"POST",body:JSON.stringify({manual_bell_audio:$("pulangAudio").value.trim()})});$("settingsMsg").textContent="Nada Bel Pulang disimpan.";refresh();}
+  catch(err){$("settingsMsg").textContent=err.message;}
+};
+$("btnTestPulang").onclick=async()=>{
+  try{await api("/api/test-bell",{method:"POST",body:JSON.stringify({audio_file:$("pulangAudio").value.trim()||null})});$("settingsMsg").textContent="Nada Bel Pulang diuji.";}
+  catch(err){$("settingsMsg").textContent=err.message;}
+};
+
+async function refreshHistory(){
+  try{
+    const h=await api("/api/history?limit=10");
+    $("histWrap").innerHTML=h.length?("<table><tr><th>Waktu</th><th>Bel</th><th>Status</th></tr>"+h.map(x=>`<tr><td>${esc(x.rang_at)}</td><td>${esc(x.schedule_name||"")}</td><td>${esc(x.status)}</td></tr>`).join("")+"</table>"):"Belum ada riwayat.";
+  }catch(e){$("histWrap").textContent="Gagal memuat riwayat: "+e.message;}
+}
+
+/* ---------- Init ---------- */
+function tickClock(){const now=new Date().toLocaleTimeString("id-ID");setText("clock",now);setText("clockBar",now);}
+tickClock(); setInterval(tickClock,1000);
+$("appYear").textContent=new Date().getFullYear();
+fillForm(null);
+refresh(true); setInterval(()=>refresh(false),5000);
+</script></body></html>

@@ -1,0 +1,16 @@
+/target
+*.log
+school_bell.db
+school_bell.db-wal
+school_bell.db-shm
+backups/
+.DS_Store
+
+# Artefak build & rilis: binary hanya masuk GitHub Releases,
+# tidak ikut commit ke repo (source saja yang di repo).
+/dist/
+*.AppImage
+*.deb
+*.rpm
+*.tar.gz
+squashfs-root/
