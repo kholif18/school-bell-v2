@@ -1,4 +1,4 @@
-# 🔔 School Bell Automation v2 (Rust)
+# School Bell Automation v2 (Rust)
 
 ![Version](https://img.shields.io/badge/version-2.0.0-blue)
 ![Platform](https://img.shields.io/badge/platform-GNU%2FLinux-green)
@@ -20,15 +20,14 @@ Aplikasi desktop (GUI):
 
 ## Fitur v2.0
 
-- 🔔 Bel otomatis sesuai jadwal (dari DB, langsung berlaku tanpa reload)
-- 📂 Banyak **profil jadwal** (mis. Reguler, Jumat pendek, Libur) — satu aktif
-- 🖥️ GUI desktop native (egui): **menu utama Jadwal** — sub-tab Hari Ini (tabel bel hari ini + Bunyikan Sekarang) & Kelola Jadwal; baris berbunyi/berikutnya tersorot, Riwayat, Pengaturan
-- 🌐 **Web dashboard** di port `:5000` (buka dari HP satu jaringan) — tanpa build frontend
-- 🎵 Audio MP3/WAV/OGG (bawaan + file per jadwal / bel manual), volume 0–100%
-- 🔊 Test bel manual + stop bel, riwayat lengkap (`SUCCESS`/`FAILED`/`MANUAL`)
-- 🌗 Tema **Glass ala macOS** (permukaan kaca translusen seperti `.glass` di Ravaa-Drive; gelap & terang), zona waktu (default `Asia/Jakarta`)
-- 🚀 **Autostart XDG** (`~/.config/autostart/`) — per-user, tanpa sudo/systemd sistem
-- 💾 Backup database sekali klik; SQLite ter-bundle (tanpa Python/Node/sqlite3 sistem)
+- Bel otomatis sesuai jadwal (dari DB, langsung berlaku tanpa reload)
+- Banyak **profil jadwal** (mis. Reguler, Jumat pendek, Libur) — satu aktif
+- GUI desktop native (egui): **menu utama Jadwal** — sub-tab Hari Ini (tabel bel hari ini + Bunyikan Sekarang) & Kelola Jadwal; baris berbunyi/berikutnya tersorot, Riwayat, Pengaturan
+- **Web dashboard** di port `:5000` (buka dari HP satu jaringan) — tanpa build frontend
+- Audio MP3/WAV/OGG (bawaan + file per jadwal / bel manual), volume 0–100%
+- Test bel manual + stop bel, riwayat lengkap (`SUCCESS`/`FAILED`/`MANUAL`)
+- **Autostart XDG** (`~/.config/autostart/`) — per-user, tanpa sudo/systemd sistem
+- Backup database sekali klik; SQLite ter-bundle (tanpa Python/Node/sqlite3 sistem)
 
 ## Cara menjalankan (dev)
 
