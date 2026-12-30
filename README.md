@@ -14,6 +14,10 @@ ditulis ulang total dalam **Rust (1 binary)**, pengganti versi Python/PyQt6
 
 ![Dashboard web School Bell](docs/dashboard-web.png)
 
+Aplikasi desktop (GUI):
+
+![Aplikasi desktop School Bell — tab Schedules](docs/gui-desktop.png)
+
 ## Fitur v2.0
 
 - 🔔 Bel otomatis sesuai jadwal (dari DB, langsung berlaku tanpa reload)
