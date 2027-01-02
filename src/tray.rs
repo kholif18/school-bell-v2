@@ -39,7 +39,10 @@ pub struct TrayControl {
     /// mematikannya — notifikasi hanya dari proses induk agar
     /// tidak ganda (baseline bel ada di induk).
     notify_enabled: AtomicBool,
+    #[cfg(target_os = "linux")]
     handle: Mutex<Option<ksni::blocking::Handle<SchoolBellTray>>>,
+    #[cfg(not(target_os = "linux"))]
+    handle: Mutex<Option<TrayHandleStub>>,
     /// id riwayat bel terakhir yang sudah diproses untuk notifikasi.
     last_bell_id: Mutex<Option<i64>>,
 }
@@ -51,6 +54,21 @@ pub struct GuiRestoreData {
     pub tab_index: usize,
     pub selected_profile: Option<i64>,
 }
+
+/// Handle tray non-Linux: tidak ada ikon tray native pada build
+/// ini, jadi GUI memakai dialog konfirmasi keluar yang sudah ada.
+#[cfg(not(target_os = "linux"))]
+pub struct TrayHandleStub;
+
+/// Hasil spawn tray. Di Linux berisi handle ksni asli; di platform
+/// lain kosong agar pemanggil tetap memakai jalur yang sama.
+#[cfg(target_os = "linux")]
+pub type TrayHandle = ksni::blocking::Handle<SchoolBellTray>;
+#[cfg(not(target_os = "linux"))]
+pub type TrayHandle = TrayHandleStub;
+
+/// Error spawn tray yang bisa dipakai semua platform.
+pub type TrayError = Box<dyn std::error::Error + Send + Sync>;
 
 impl Default for TrayControl {
     fn default() -> Self {
@@ -179,21 +197,26 @@ impl TrayControl {
         self.toggle_system.swap(false, Ordering::SeqCst)
     }
 
-    pub fn set_handle(&self, handle: Option<ksni::blocking::Handle<SchoolBellTray>>) {
+    pub fn set_handle(&self, handle: Option<TrayHandle>) {
         *self.handle.lock().expect("lock handle tray beracun") = handle;
     }
 
-    /// Minta ksni menggambar ulang menu (label Mulai/Hentikan Sistem
+    /// Minta tray menggambar ulang menu (label Mulai/Hentikan Sistem
     /// mengikuti status scheduler terbaru). Aman dipanggil GUI;
-    /// jangan dari callback tray (`Handle::update` panik di sana).
+    /// jangan dari callback tray. Di luar Linux ini no-op.
+    #[cfg(target_os = "linux")]
     pub fn refresh_menu(&self) {
         let guard = self.handle.lock().expect("lock handle tray beracun");
         if let Some(handle) = guard.as_ref() {
             let _ = handle.update(|_| {});
         }
     }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn refresh_menu(&self) {}
 }
 
+#[cfg(target_os = "linux")]
 /// Item tray ksni — hanya menyimpan referensi kontrol + state;
 /// semua aksi nyata dilakukan GUI lewat flag.
 pub struct SchoolBellTray {
@@ -202,6 +225,7 @@ pub struct SchoolBellTray {
     icon: Vec<ksni::Icon>,
 }
 
+#[cfg(target_os = "linux")]
 impl ksni::Tray for SchoolBellTray {
     fn id(&self) -> String {
         "school-bell".to_string()
@@ -295,10 +319,11 @@ impl ksni::Tray for SchoolBellTray {
 /// membuat spawn tetap berhasil walau host SNI belum siap (mis.
 /// autostart sebelum desktop selesai naik); ketersediaan nyata
 /// dilaporkan lewat callback `tray_available`/`tray_unavailable`.
+#[cfg(target_os = "linux")]
 pub fn spawn_tray(
     state: Arc<AppState>,
     control: Arc<TrayControl>,
-) -> Result<ksni::blocking::Handle<SchoolBellTray>, ksni::Error> {
+) -> Result<TrayHandle, TrayError> {
     use ksni::blocking::TrayMethods as _;
     let tray = SchoolBellTray {
         control: control.clone(),
@@ -310,6 +335,18 @@ pub fn spawn_tray(
     Ok(handle)
 }
 
+/// Di luar Linux tray native belum tersedia pada build ini.
+/// Mengembalikan error agar pemanggil memakai fallback dialog
+/// konfirmasi keluar yang sudah ada di GUI.
+#[cfg(not(target_os = "linux"))]
+pub fn spawn_tray(
+    _state: Arc<AppState>,
+    _control: Arc<TrayControl>,
+) -> Result<TrayHandle, TrayError> {
+    Err("tray native Windows belum tersedia".into())
+}
+
+#[cfg(target_os = "linux")]
 /// Ikon tray dari `assets/icons/schoolbell.png` (ikon yang sama
 /// dengan v1 dan file `.desktop` autostart), diperkecil ke 64×64
 /// dan diubah RGBA → ARGB32 untuk SNI. Gagal decode bukan fatal:
@@ -336,6 +373,7 @@ fn load_icon() -> Vec<ksni::Icon> {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// Putar tiap piksel RGBA → ARGB (kebutuhan format SNI IconPixmap).
 fn rgba_to_argb(data: &mut [u8]) {
     let (chunks, _sisa) = data.as_chunks_mut::<4>();
@@ -375,6 +413,7 @@ pub fn read_restore_file(path: &std::path::Path) -> Option<GuiRestoreData> {
 
 /// Notifikasi desktop "bel berbunyi" (padanan pesan tray v1).
 /// Dikirim dari thread lepas agar tidak memblokir GUI.
+#[cfg(target_os = "linux")]
 pub fn notify_bell(schedule_name: &str) {
     let name = schedule_name.to_string();
     std::thread::spawn(move || {
@@ -390,7 +429,10 @@ pub fn notify_bell(schedule_name: &str) {
     });
 }
 
-#[cfg(test)]
+#[cfg(not(target_os = "linux"))]
+pub fn notify_bell(_schedule_name: &str) {}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -38,6 +38,15 @@ type HolidayRows = Vec<(NaiveDate, String)>;
 /// Penerima hasil unduh kalender libur dari thread sinkron (non-blocking).
 type HolidaySyncRx = std::sync::mpsc::Receiver<Result<HolidayRows, String>>;
 
+/// Hasil kerja thread pembaruan untuk GUI.
+enum UpdateEvent {
+    Dicek(crate::update::ReleaseInfo),
+    Dipasang(crate::update::HasilPasang),
+}
+
+/// Penerima hasil pengecekan/unduhan pembaruan dari thread latar.
+type UpdateRx = std::sync::mpsc::Receiver<Result<UpdateEvent, String>>;
+
 /// Penerima hasil pencarian kota dari thread: `(kota yang dicari,
 /// hasil)`.
 type KotaRx = std::sync::mpsc::Receiver<(String, Result<Vec<crate::adzan::CitySuggest>, String>)>;
@@ -224,7 +233,7 @@ fn prominent_checkbox(
             &mut s.visuals.widgets.active,
         ] {
             w.bg_fill = p.surface_high;
-            w.bg_stroke = egui::Stroke::new(1.5_f32, p.on_variant);
+            w.bg_stroke = egui::Stroke::new(1.5_f32, p.on_surface);
             w.fg_stroke = egui::Stroke::new(2.5_f32, p.primary);
         }
     }
@@ -284,6 +293,136 @@ fn add_slider<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
 }
 
 /// Titik status scheduler di SuperBar: hijau bila bel jalan.
+/// Indeks radio perilaku tutup window dari nilai config.
+fn perilaku_index(nilai: &str) -> u8 {
+    match nilai {
+        "tray" => 1,
+        "keluar" => 2,
+        _ => 0,
+    }
+}
+
+/// Nilai config dari indeks radio perilaku tutup window.
+fn perilaku_dari_index(i: u8) -> &'static str {
+    match i {
+        1 => "tray",
+        2 => "keluar",
+        _ => "tanya",
+    }
+}
+
+/// Tombol selebar `lebar` persis (untuk kolom dialog yang sama
+/// lebar): helper tombol biasa hanya mengatur tinggi minimal.
+fn tombol_selebar(
+    ui: &mut egui::Ui,
+    text: &str,
+    fill: egui::Color32,
+    fg: egui::Color32,
+    lebar: f32,
+) -> egui::Response {
+    ui.add_sized(
+        [lebar, 40.0],
+        egui::Button::new(egui::RichText::new(text).strong().color(fg))
+            .fill(fill)
+            .rounding(egui::Rounding::same(10.0))
+            .min_size(egui::vec2(lebar, 40.0)),
+    )
+}
+
+/// Satu sel dialog selebar tetap. Layout di dalamnya dibuat
+/// `centered_and_justified` agar tombol benar-benar mengisi sel,
+/// bukan mengikuti panjang teksnya.
+fn sel_dialog<T>(ui: &mut egui::Ui, lebar: f32, isi: impl FnOnce(&mut egui::Ui) -> T) -> T {
+    ui.allocate_ui_with_layout(
+        egui::vec2(lebar, 40.0),
+        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        |ui| {
+            ui.set_min_width(lebar);
+            ui.set_max_width(lebar);
+            ui.set_min_height(40.0);
+            isi(ui)
+        },
+    )
+    .inner
+}
+
+/// Isi dialog pemilih close di dalam window utama (tiga kolom):
+/// centang Ingat di atas tombol, lalu
+/// Sembunyikan ke Tray | Batal | Keluar.
+fn isi_dialog_close(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    ingat: &mut bool,
+    aksi: &mut Option<CloseAction>,
+) {
+    ui.set_width(640.0);
+    ui.label(
+        egui::RichText::new(
+            "Window akan ditutup. Aplikasi tetap berjalan di tray — bel tetap berbunyi — kecuali bila Anda memilih Keluar.",
+        )
+        .color(p.on_surface),
+    );
+    ui.add_space(12.0);
+    prominent_checkbox(ui, ingat, "Ingat pilihan ini (jangan tanya lagi)", p);
+    ui.add_space(10.0);
+    let gap = ui.spacing().item_spacing.x.max(8.0);
+    let col = ((ui.available_width() - 2.0 * gap) / 3.0).max(110.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        if sel_dialog(ui, col, |ui| {
+            tombol_selebar(ui, "Sembunyikan ke Tray", p.primary, p.on_primary, col)
+        })
+        .clicked()
+        {
+            *aksi = Some(CloseAction::Tray);
+        }
+        if sel_dialog(ui, col, |ui| {
+            tombol_selebar(ui, "Batal", p.surface_low, p.on_surface, col)
+        })
+        .clicked()
+        {
+            *aksi = Some(CloseAction::Batal);
+        }
+        if sel_dialog(ui, col, |ui| {
+            tombol_selebar(ui, "Keluar", p.error_container, p.on_error_container, col)
+        })
+        .clicked()
+        {
+            *aksi = Some(CloseAction::Keluar);
+        }
+    });
+}
+
+/// Isi dialog konfirmasi keluar di dalam window utama (dua kolom,
+/// tanpa centang ingat: keluar dari tray selalu butuh konfirmasi).
+fn isi_dialog_keluar(ui: &mut egui::Ui, p: &Palette, aksi: &mut Option<CloseAction>) {
+    ui.set_width(390.0);
+    ui.label(
+        egui::RichText::new("Sistem bel akan berhenti dan aplikasi keluar.\nYakin ingin keluar?")
+            .color(p.on_surface),
+    );
+    ui.add_space(12.0);
+    let gap = ui.spacing().item_spacing.x.max(8.0);
+    let col = ((ui.available_width() - gap) / 2.0).max(120.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        if sel_dialog(ui, col, |ui| {
+            tombol_selebar(ui, "Batal", p.surface_low, p.on_surface, col)
+        })
+        .clicked()
+        {
+            *aksi = Some(CloseAction::Batal);
+        }
+        if sel_dialog(ui, col, |ui| {
+            tombol_selebar(ui, "Keluar", p.error_container, p.on_error_container, col)
+        })
+        .clicked()
+        {
+            *aksi = Some(CloseAction::Keluar);
+        }
+    });
+}
+
 fn titik_status(ui: &mut egui::Ui, jalan: bool, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
     ui.painter()
@@ -654,6 +793,17 @@ fn tanggal_jam_id(rang_at: &str, tz: chrono_tz::Tz) -> (String, String) {
 // Aplikasi
 // ---------------------------------------------------------------------------
 
+/// Aksi yang dipilih di window close/keluar terpisah.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CloseAction {
+    /// Sembunyikan window ke tray (aplikasi tetap jalan).
+    Tray,
+    /// Batal: window utama tetap tampil.
+    Batal,
+    /// Bursa keluar aplikasi sungguhan.
+    Keluar,
+}
+
 pub struct SchoolBellApp {
     state: Arc<AppState>,
     palette: Palette,
@@ -667,6 +817,36 @@ pub struct SchoolBellApp {
     notice_until: Option<std::time::Instant>,
     quit_confirm_open: bool,
     quit_confirmed: bool,
+    /// Dialog di dalam window utama saat tombol X ditekan dan
+    /// `perilaku_tutup` masih `"tanya"`: tampilkan / sembunyikan ke
+    /// tray / keluar, dengan centang "Ingat pilihan ini" yang
+    /// menulis config permanen. Dialog internal dipilih agar tidak
+    /// hilang di belakang window utama pada Wayland.
+    close_prompt_open: bool,
+    close_remember: bool,
+    /// Proses GUI anak memang sedang ditutup (ke tray atau keluar).
+    /// `ViewportCommand::Close` yang kita kirim sendiri akan muncul
+    /// lagi sebagai `close_requested` pada pass berikutnya; tanpa
+    /// penanda ini handler di awal frame menganggapnya klik X baru
+    /// dan membatalkan/membuka dialog lagi selamanya.
+    penutupan_diproses: bool,
+    /// Satu event close lama yang harus diabaikan pada frame
+    /// berikutnya setelah dialog dibatalkan. eframe sudah
+    /// membersihkan event jalur winit setelah frame, tetapi
+    /// `ViewportCommand::Close` internal bisa muncul sekali lagi
+    /// pada pass berikutnya; penanda satu kali ini mencegahnya
+    /// membuka kembali dialog yang baru saja dibatalkan.
+    abaikan_close_lama: bool,
+    /// Edge-trigger close: tetap true selama egui masih melaporkan
+    /// satu permintaan close yang sama. Setelah event itu lenyap
+    /// satu frame, klik X berikutnya dianggap permintaan baru.
+    close_masih_aktif: bool,
+    /// Aksi yang dipilih di dialog close/keluar, diterapkan setelah
+    /// dialog selesai digambar pada frame yang sama.
+    pending_close_action: Option<CloseAction>,
+    /// Draf pilihan radio Pengaturan → Perilaku Window (0=tanya,
+    /// 1=tray, 2=keluar); diterapkan langsung saat berubah.
+    perilaku_tutup_draft: u8,
     /// Kontrol tray sistem (`crate::tray`): tombol close menyembunyikan
     /// window ke tray bila tray tersedia; keluar hanya dari menu tray.
     tray: Arc<crate::tray::TrayControl>,
@@ -779,6 +959,13 @@ pub struct SchoolBellApp {
     holiday_summary: String,
     /// Konfirmasi dua-langkah "Hapus Data Libur".
     holiday_clear_armed: bool,
+    /// Status Pembaruan di tab Bantuan.
+    update_rx: Option<UpdateRx>,
+    update_rilis: Option<crate::update::ReleaseInfo>,
+    update_sedang_cek: bool,
+    update_sedang_pasang: bool,
+    update_pesan: String,
+    update_cek_pernah: bool,
     ui_scale_draft: f32,
 }
 
@@ -807,6 +994,13 @@ impl SchoolBellApp {
             notice_until: None,
             quit_confirm_open: false,
             quit_confirmed: false,
+            close_prompt_open: false,
+            close_remember: false,
+            penutupan_diproses: false,
+            abaikan_close_lama: false,
+            close_masih_aktif: false,
+            pending_close_action: None,
+            perilaku_tutup_draft: perilaku_index(&cfg.perilaku_tutup),
             tray: Arc::new(crate::tray::TrayControl::new()),
             window_hidden: false,
             tray_last_running: None,
@@ -865,6 +1059,12 @@ impl SchoolBellApp {
             holiday_sync_rx: None,
             holiday_summary: String::new(),
             holiday_clear_armed: false,
+            update_rx: None,
+            update_rilis: None,
+            update_sedang_cek: false,
+            update_sedang_pasang: false,
+            update_pesan: String::new(),
+            update_cek_pernah: false,
             ui_scale_draft: cfg.ui_scale,
         };
         app.reload_profiles();
@@ -904,8 +1104,82 @@ impl SchoolBellApp {
             &crate::tray::restore_path(&self.state.paths.config_file()),
             &restore,
         );
+        self.penutupan_diproses = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         self.window_hidden = true;
+    }
+
+    /// Ingat pilihan perilaku tutup (atau kembalikan ke "tanya" bila
+    /// centang belum dicentang) lalu simpan config — satu jalur untuk
+    /// popup close, Pengaturan, dan tray sync.
+    fn set_perilaku_tutup(&mut self, nilai: &str) {
+        let v = self
+            .state
+            .config
+            .update(|c| c.perilaku_tutup = nilai.to_string());
+        self.perilaku_tutup_draft = perilaku_index(&v.perilaku_tutup);
+    }
+
+    /// Keluar aplikasi sungguhan: tandai terkonfirmasi (induk ikut
+    /// berhenti lewat kode 3) lalu tutup proses GUI anak.
+    fn keluar_aplikasi(&mut self, ctx: &egui::Context) {
+        self.quit_confirmed = true;
+        self.penutupan_diproses = true;
+        self.tray.mark_quit_confirmed();
+        self.quit_confirm_open = false;
+        self.close_prompt_open = false;
+        self.persist_window_size(ctx);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// Setelah dialog dibatalkan, abaikan tepat satu event close
+    /// lama pada frame berikutnya. Penanda dikonsumsi saat event
+    /// itu benar-benar muncul, sehingga klik X baru sesudahnya
+    /// tetap berfungsi normal.
+    fn tandai_abaikan_close_lama(&mut self) {
+        self.abaikan_close_lama = true;
+    }
+
+    /// True sekali bila event close ini adalah sisa event lama
+    /// setelah dialog dibatalkan.
+    fn close_lama_hendak_diabaikan(&mut self) -> bool {
+        let abaikan = self.abaikan_close_lama;
+        self.abaikan_close_lama = false;
+        abaikan
+    }
+
+    /// Terapkan pilihan dari dialog close: ingat pilihan bila
+    /// centang aktif, lalu sembunyikan / batal / keluar.
+    fn terapkan_aksi_close(&mut self, ctx: &egui::Context, aksi: CloseAction) {
+        let ingat = self.close_remember;
+        match aksi {
+            CloseAction::Tray => {
+                if ingat {
+                    self.set_perilaku_tutup("tray");
+                }
+                self.close_prompt_open = false;
+                if self.tray.is_available() {
+                    self.hide_to_tray(ctx);
+                } else {
+                    // Tanpa tray tidak ada tempat sembunyi — dialog
+                    // konfirmasi keluar terpisah yang dipakai.
+                    self.quit_confirm_open = true;
+                }
+            }
+            CloseAction::Keluar => {
+                if ingat {
+                    self.set_perilaku_tutup("keluar");
+                }
+                self.keluar_aplikasi(ctx);
+            }
+            CloseAction::Batal => {
+                self.close_prompt_open = false;
+                self.close_remember = false;
+                self.tandai_abaikan_close_lama();
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+        }
     }
 
     /// Tampilkan kembali window dari tray (menu/klik ikon tray).
@@ -914,6 +1188,7 @@ impl SchoolBellApp {
     fn show_from_tray(&mut self, ctx: &egui::Context) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        self.penutupan_diproses = false;
         self.window_hidden = false;
     }
 
@@ -940,6 +1215,13 @@ impl SchoolBellApp {
             // sudah tertulis di file config — muat ulang agar
             // label status GUI ikut berubah.
             self.state.config.reload_from_disk();
+            // Perilaku tutup bisa diubah dari web dashboard (proses
+            // induk): ikuti tanpa membuka Pengaturan.
+            let cfg = self.state.config();
+            let idx = perilaku_index(&cfg.perilaku_tutup);
+            if idx != self.perilaku_tutup_draft {
+                self.perilaku_tutup_draft = idx;
+            }
         }
         if self.tray.take_toggle_system() {
             let v = !self.state.config().scheduler_running;
@@ -1245,6 +1527,116 @@ impl SchoolBellApp {
         }
     }
 
+    /// Mulai pengecekan rilis terbaru di thread latar. GUI tidak
+    /// pernah menunggu jaringan pada thread render.
+    fn mulai_cek_update(&mut self) {
+        if self.update_sedang_cek || self.update_rx.is_some() {
+            return;
+        }
+        self.update_sedang_cek = true;
+        self.update_cek_pernah = true;
+        self.update_pesan = "Memeriksa rilis terbaru…".into();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update_rx = Some(rx);
+        std::thread::spawn(move || {
+            let mapped = crate::update::fetch_latest()
+                .map(UpdateEvent::Dicek)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(mapped);
+        });
+    }
+
+    /// Terima hasil thread Pembaruan tanpa memblokir frame GUI.
+    fn poll_update(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = self.update_rx.take() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(UpdateEvent::Dicek(rilis))) => {
+                let terbaru = rilis.version.clone();
+                let jalan = env!("CARGO_PKG_VERSION");
+                self.update_sedang_cek = false;
+                if crate::update::versi_lebih_baru(&terbaru, jalan) {
+                    self.update_pesan = format!("Versi v{terbaru} tersedia.");
+                } else {
+                    self.update_pesan = format!("Sudah versi terbaru (v{jalan}).");
+                }
+                self.update_rilis = Some(rilis);
+            }
+            Ok(Ok(UpdateEvent::Dipasang(hasil))) => {
+                self.update_sedang_pasang = false;
+                match hasil {
+                    crate::update::HasilPasang::TerpasangPortable { jalur } => {
+                        self.update_pesan = format!(
+                            "Pembaruan terunduh di {} — tutup lalu buka lagi aplikasi untuk memakai versi baru.",
+                            jalur.display()
+                        );
+                        self.say(
+                            "Pembaruan selesai diunduh. Mulai ulang aplikasi untuk memakainya.",
+                            false,
+                        );
+                    }
+                    crate::update::HasilPasang::PerluPerintahManual {
+                        perintah,
+                        jalur_unduhan,
+                    } => {
+                        self.update_pesan =
+                            format!("Terunduh: {}. {perintah}", jalur_unduhan.display());
+                        self.say("Paket pembaruan terunduh. Jalankan perintah pasang yang tampil di kartu Pembaruan, lalu mulai ulang aplikasi.", false);
+                    }
+                }
+            }
+            Ok(Err(e)) => {
+                self.update_sedang_cek = false;
+                self.update_sedang_pasang = false;
+                self.update_pesan = format!("Tidak dapat memeriksa pembaruan: {e}");
+                self.say(
+                    "Pemeriksaan pembaruan gagal. Periksa sambungan internet lalu coba lagi.",
+                    true,
+                );
+            }
+            Err(TryRecvError::Empty) => self.update_rx = Some(rx),
+            Err(TryRecvError::Disconnected) => {
+                self.update_sedang_cek = false;
+                self.update_sedang_pasang = false;
+                self.update_pesan = "Pemeriksaan pembaruan berhenti tanpa hasil.".into();
+            }
+        }
+    }
+
+    /// Unduh dan proses artefak terpilih pada thread latar. GUI tetap
+    /// responsif dan tidak membuka window baru.
+    fn mulai_pasang_update(&mut self) {
+        if self.update_sedang_pasang || self.update_sedang_cek {
+            return;
+        }
+        let Some(rilis) = self.update_rilis.clone() else {
+            self.mulai_cek_update();
+            return;
+        };
+        let exe =
+            std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("school-bell"));
+        let format = crate::update::format_instalasi(&exe);
+        let Some(aset) = crate::update::pilih_aset(&rilis, format).cloned() else {
+            self.update_pesan = format!(
+                "Rilis v{} belum menyediakan paket {format} yang cocok.",
+                rilis.version
+            );
+            return;
+        };
+        self.update_sedang_pasang = true;
+        self.update_pesan = format!("Mengunduh {}…", aset.name);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update_rx = Some(rx);
+        std::thread::spawn(move || {
+            let mapped = crate::update::unduh_dan_pasang_portable(&rilis, &aset, format)
+                .map(UpdateEvent::Dipasang)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(mapped);
+        });
+    }
+
     /// Form kota bebas: jadwalkan pencarian Nominatim setelah pengguna
     /// berhenti mengetik (debounce ±0,9 dtk + jeda ≥1 dtk sejak
     /// permintaan terakhir, sesuai kebijakan Nominatim), lalu terima
@@ -1472,6 +1864,7 @@ impl SchoolBellApp {
         let p = self.palette;
         // Hasil sinkron kalender libur (thread unduh) — cek tiap frame.
         self.poll_holiday_sync();
+        self.poll_update();
         // Scheduler mengubah baris jadwal (jam adzan harian) → muat ulang
         // tabel agar jam terbaru terlihat tanpa pindah tab.
         let rev = self
@@ -1521,19 +1914,50 @@ impl SchoolBellApp {
             }
         }
         self.poll_tray(ctx);
+        // Hook uji screenshot (hanya bila env diset): perlakukan
+        // frame ini seperti tombol X ditekan. Tidak aktif di build
+        // normal karena env-nya tidak pernah diset di sana.
+        let uji_close = std::env::var_os("SCHOOL_BELL_TEST_CLOSE").is_some()
+            && !self.close_prompt_open
+            && !self.quit_confirm_open
+            && !self.quit_confirmed;
         // Tombol tutup window: bila tray tersedia, sembunyikan ke
         // tray seperti closeEvent v1 — aplikasi tetap jalan dan bel
         // tetap berbunyi; keluar hanya lewat menu tray (atau tidak
         // bisa keluar sama sekali bila tray mati di tengah jalan,
         // karena itu fallback-nya dialog keluar lama).
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quit_confirmed {
-            if self.tray.is_available() {
-                // Tanpa CancelClose: loop GUI memang ditutup, proses
-                // tetap hidup di tray (main loop yang menahan).
-                self.hide_to_tray(ctx);
-            } else {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.quit_confirm_open = true;
+        let close_dari_winit = ctx.input(|i| i.viewport().close_requested());
+        let close_baru = close_dari_winit && !self.close_masih_aktif;
+        self.close_masih_aktif = close_dari_winit;
+        let abaikan_close = close_dari_winit
+            && (self.penutupan_diproses || !close_baru || self.close_lama_hendak_diabaikan());
+        if abaikan_close && !self.penutupan_diproses {
+            // Event lama yang tertinggal setelah dialog dibatalkan:
+            // batalkan penutupan root dan jangan buka dialog lagi.
+            // Bila penutupan memang sedang diproses, event Close dari
+            // perintah kita sendiri justru harus dibiarkan berjalan
+            // sampai eframe menutup loop GUI anak.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if ((close_dari_winit && !abaikan_close) || uji_close)
+            && !self.quit_confirmed
+            && !self.penutupan_diproses
+        {
+            match perilaku_index(&self.state.config().perilaku_tutup) {
+                // Selalu tanya (bawaan): tahan penutupan lalu popup.
+                0 => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    self.close_prompt_open = true;
+                }
+                // Langsung sembunyi ke tray bila tray tersedia;
+                // tanpa tray, tetap butuh konfirmasi keluar.
+                1 if self.tray.is_available() => {
+                    self.hide_to_tray(ctx);
+                }
+                _ => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    self.quit_confirm_open = true;
+                }
             }
         }
         self.clamp_startup_size(ctx);
@@ -1610,50 +2034,98 @@ impl SchoolBellApp {
                                             .show(ui, |ui| self.ui_pengaturan(ui));
                                     }
                                     Tab::Bantuan => {
-                                        egui::ScrollArea::vertical()
-                                            .auto_shrink([false, false])
-                                            .show(ui, |ui| self.ui_bantuan(ui));
+                                        // QRIS di kolom kanan sengaja tidak
+                                        // dibungkus scroll luar: ia menjadi
+                                        // panel sticky, sedangkan hanya
+                                        // kolom kiri yang menggulir.
+                                        self.ui_bantuan(ui);
                                     }
                                 };
                             });
                     });
             });
-        // Dialog konfirmasi keluar (seperti Quit di tray v1).
-        if self.quit_confirm_open && !self.quit_confirmed {
+        // Dialog pemilih close di dalam window utama. Sengaja bukan
+        // window OS terpisah: di Wayland window baru bisa lahir di
+        // belakang window utama dan tidak terlihat oleh guru.
+        // Tiga kolom Sembunyikan ke Tray | Batal | Keluar, centang
+        // Ingat di atas tombolnya.
+        if self.close_prompt_open && !self.quit_confirmed {
+            let mut ingat = self.close_remember;
+            let mut aksi: Option<CloseAction> = None;
             let mut keep_open = true;
-            let mut quit_yes = false;
-            let mut quit_no = false;
+            egui::Window::new("Tutup Ravaa Bell")
+                .open(&mut keep_open)
+                .collapsible(false)
+                .resizable(false)
+                .movable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(p.surface)
+                        .rounding(egui::Rounding::same(16.0))
+                        .stroke(egui::Stroke::new(1.0_f32, p.outline))
+                        .shadow(egui::Shadow::NONE)
+                        .inner_margin(egui::Margin::same(20.0)),
+                )
+                .show(ctx, |ui| {
+                    ui.set_width(640.0);
+                    isi_dialog_close(ui, &p, &mut ingat, &mut aksi);
+                });
+            self.close_remember = ingat;
+            if let Some(a) = aksi {
+                self.pending_close_action = Some(a);
+            }
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Escape))
+                || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            {
+                self.pending_close_action = Some(CloseAction::Batal);
+            }
+            if !keep_open {
+                self.pending_close_action = Some(CloseAction::Batal);
+            }
+            if let Some(a) = self.pending_close_action.take() {
+                self.terapkan_aksi_close(ctx, a);
+            }
+        }
+        // Dialog konfirmasi keluar di dalam window utama (dua kolom).
+        if self.quit_confirm_open && !self.quit_confirmed {
+            let mut aksi: Option<CloseAction> = None;
+            let mut keep_open = true;
             egui::Window::new("Keluar dari Ravaa Bell")
                 .open(&mut keep_open)
                 .collapsible(false)
                 .resizable(false)
-                .default_width(360.0)
+                .movable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(p.surface)
+                        .rounding(egui::Rounding::same(16.0))
+                        .stroke(egui::Stroke::new(1.0_f32, p.outline))
+                        .shadow(egui::Shadow::NONE)
+                        .inner_margin(egui::Margin::same(20.0)),
+                )
                 .show(ctx, |ui| {
-                    ui.set_width(340.0);
-                    ui.label("Sistem bel akan berhenti dan aplikasi keluar.\nYakin ingin keluar?");
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        if tonal_button(ui, "Batal", &p).clicked() {
-                            quit_no = true;
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if danger_button(ui, "Keluar", &p).clicked() {
-                                quit_yes = true;
-                            }
-                        });
-                    });
+                    ui.set_width(390.0);
+                    isi_dialog_keluar(ui, &p, &mut aksi);
                 });
-            if quit_yes {
-                self.quit_confirmed = true;
-                // Beri tahu main loop: penutupan ini keluar sungguhan,
-                // bukan sembunyi ke tray.
-                self.tray.mark_quit_confirmed();
-                self.quit_confirm_open = false;
-                self.persist_window_size(ctx);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if quit_no || !keep_open {
-                self.quit_confirm_open = false;
+            if let Some(a) = aksi {
+                self.pending_close_action = Some(a);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) || !keep_open {
+                self.pending_close_action = Some(CloseAction::Batal);
+            }
+            if let Some(a) = self.pending_close_action.take() {
+                match a {
+                    CloseAction::Keluar => self.keluar_aplikasi(ctx),
+                    _ => {
+                        self.quit_confirm_open = false;
+                        self.tandai_abaikan_close_lama();
+                        self.close_remember = false;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                    }
+                }
             }
         }
         if self
@@ -3740,6 +4212,7 @@ impl SchoolBellApp {
         let mut holiday_clear_clicked = false;
         let mut holiday_example_clicked = false;
         let mut autostart_changed = false;
+        let mut perilaku_changed: Option<u8> = None;
         let mut scheduler_changed: Option<bool> = None;
         let mut backup_clicked = false;
         let mut schedule_clicked = false;
@@ -4199,6 +4672,38 @@ impl SchoolBellApp {
                         pill(ui, "Autostart aktif", p.success_container, p.ok);
                     }
                 });
+                ui.add_space(12.0);
+                // --- Perilaku Window ---
+                card(ui, &p, p.surface, |ui| {
+                    ui.set_width(ui.available_width());
+                    section_title(ui, "Perilaku Window", &p);
+                    ui.add_space(8.0);
+                    let sebelum = self.perilaku_tutup_draft;
+                    ui.radio_value(
+                        &mut self.perilaku_tutup_draft,
+                        0u8,
+                        "Selalu tanya saat tombol tutup ditekan (bawaan)",
+                    );
+                    ui.radio_value(
+                        &mut self.perilaku_tutup_draft,
+                        1u8,
+                        "Sembunyikan ke tray — aplikasi tetap jalan, bel tetap berbunyi",
+                    );
+                    ui.radio_value(
+                        &mut self.perilaku_tutup_draft,
+                        2u8,
+                        "Tanya konfirmasi lalu keluar aplikasi",
+                    );
+                    if self.perilaku_tutup_draft != sebelum {
+                        perilaku_changed = Some(self.perilaku_tutup_draft);
+                    }
+                    ui.add_space(6.0);
+                    variant_label(
+                        ui,
+                        "Berlaku untuk tombol X window. Keluar dari menu tray selalu memakai dialog konfirmasi tersendiri.",
+                        &p,
+                    );
+                });
             });
             if !dua_kolom {
                 // Jendela sempit: paksa kolom kedua turun ke baris baru.
@@ -4436,6 +4941,17 @@ impl SchoolBellApp {
         if autostart_changed {
             let v = self.autostart_draft;
             self.apply_autostart(v);
+        }
+        if let Some(idx) = perilaku_changed {
+            self.set_perilaku_tutup(perilaku_dari_index(idx));
+            self.say(
+                match idx {
+                    1 => "Tombol tutup sekarang menyembunyikan ke tray.",
+                    2 => "Tombol tutup sekarang menanyakan konfirmasi keluar.",
+                    _ => "Tombol tutup sekarang selalu menanyakan pilihan.",
+                },
+                false,
+            );
         }
         if let Some(v) = scheduler_changed {
             self.state.config.update(|c| c.scheduler_running = v);
@@ -4865,12 +5381,167 @@ impl SchoolBellApp {
         }
     }
 
+    /// Isi kolom kiri Bantuan: kartu Bantuan, Pembaruan, dan Dukung
+    /// Pengembangan. Pada layout lebar method ini digambar di dalam
+    /// ScrollArea tersendiri; pada layar sempit ikut halaman penuh.
+    fn ui_bantuan_kiri(&mut self, ui: &mut egui::Ui, p: &Palette) {
+        card(ui, p, p.surface, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "Bantuan", p);
+            ui.add_space(10.0);
+            shortcut_row(ui, "Esc", "Hentikan bunyi", p);
+            ui.add_space(8.0);
+            shortcut_row(ui, "Ctrl+S", "Simpan jam (di window form)", p);
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("Bel tidak berbunyi?")
+                    .strong()
+                    .color(p.on_surface),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "• Periksa volume dan pilihan speaker di seksi Suara, lalu tekan Tes speaker.",
+                )
+                .color(p.on_surface),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "• Pastikan hari ini bukan hari libur dan profil yang aktif sudah benar.",
+                )
+                .color(p.on_surface),
+            );
+            ui.label(
+                egui::RichText::new("• Pastikan komputer menyala dan tidak dalam mode tidur.")
+                    .color(p.on_surface),
+            );
+            ui.label(
+                egui::RichText::new("• Tab History menunjukkan penyebab bel gagal.")
+                    .color(p.on_surface),
+            );
+            if tonal_button(ui, "Buka History", p).clicked() {
+                self.tab = Tab::Riwayat;
+                self.reload_history();
+            }
+            ui.add_space(10.0);
+            ui.separator();
+            ui.label(egui::RichText::new("Ravaa Bell, oleh Ravaa Creative").color(p.on_surface));
+            variant_label(
+                ui,
+                format!(
+                    "Aplikasi bel sekolah otomatis · versi {}",
+                    env!("CARGO_PKG_VERSION")
+                ),
+                p,
+            );
+        });
+        ui.add_space(12.0);
+
+        // --- Pembaruan dari GitHub Releases ---
+        card(ui, p, p.surface, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "Pembaruan", p);
+            ui.add_space(6.0);
+            // Info versi baru selalu tampil di atas tombol bila
+            // rilis terbaru lebih baru dari binary yang jalan.
+            if let Some(rilis) = &self.update_rilis {
+                if crate::update::versi_lebih_baru(&rilis.version, env!("CARGO_PKG_VERSION")) {
+                    ui.label(
+                        egui::RichText::new(format!("Versi baru v{} tersedia.", rilis.version))
+                            .strong()
+                            .color(p.accent),
+                    );
+                    ui.add_space(4.0);
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
+                let sedang = self.update_sedang_cek || self.update_sedang_pasang;
+                let ada_baru = self.update_rilis.as_ref().is_some_and(|r| {
+                    crate::update::versi_lebih_baru(&r.version, env!("CARGO_PKG_VERSION"))
+                });
+                let label_tombol = if self.update_sedang_cek {
+                    "Memeriksa…"
+                } else if self.update_sedang_pasang {
+                    "Mengunduh…"
+                } else if ada_baru {
+                    "Pasang Pembaruan"
+                } else {
+                    "Periksa Pembaruan"
+                };
+                // Satu tombol nyata saja. Status selalu tepat
+                // di sampingnya, sesuai permintaan UI.
+                let pressed = if sedang {
+                    let _ = ui.add_enabled(
+                        false,
+                        egui::Button::new(label_tombol)
+                            .fill(p.surface_high)
+                            .rounding(egui::Rounding::same(10.0))
+                            .min_size(egui::vec2(0.0, 40.0)),
+                    );
+                    false
+                } else if ada_baru {
+                    primary_button(ui, label_tombol, p).clicked()
+                } else {
+                    tonal_button(ui, label_tombol, p).clicked()
+                };
+                if self.update_pesan.is_empty() {
+                    variant_label(ui, "Belum diperiksa.", p);
+                } else {
+                    variant_label(ui, self.update_pesan.clone(), p);
+                }
+                if pressed {
+                    if ada_baru {
+                        self.mulai_pasang_update();
+                    } else {
+                        self.mulai_cek_update();
+                    }
+                }
+            });
+            if let Some(rilis) = &self.update_rilis {
+                ui.add_space(4.0);
+                variant_label(
+                    ui,
+                    format!(
+                        "Versi berjalan v{} · rilis terbaru v{}",
+                        env!("CARGO_PKG_VERSION"),
+                        rilis.version
+                    ),
+                    p,
+                );
+            }
+        });
+        ui.add_space(12.0);
+
+        // --- Dukung pengembangan (donasi) — QRIS ada di kolom
+        //     kanan, jadi tanpa tombol/jendela.
+        card(ui, p, p.surface, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "Dukung Pengembangan", p);
+            ui.add_space(6.0);
+            variant_label(
+                        ui,
+                        "Ravaa Bell gratis selamanya. Kalau aplikasi ini membantu sekolah Anda, traktir kopi untuk tim Ravaa Creative — scan QRIS di sebelah kanan.",
+                        p,
+                    );
+            ui.add_space(6.0);
+            variant_label(
+                ui,
+                "Donasi dipakai untuk pemeliharaan, perbaikan bug, dan fitur baru.",
+                p,
+            );
+        });
+    }
+
     // -- Bantuan ------------------------------------------------------------
-    /// Halaman Help — dua kolom: kiri (± 2/3 lebar) berisi kartu Bantuan
-    /// lalu kartu Dukung Pengembangan, kanan (1/3) selalu menampilkan
-    /// gambar QRIS donasi tanpa tombol atau jendela terpisah. Di layar
-    /// sempit kolom kanan turun ke bawah (masing-masing selebar penuh).
+    /// Halaman Help — pada layout lebar, dua kolom: kiri (± 2/3 lebar)
+    /// menggulir sendiri dan berisi kartu Bantuan, Pembaruan, lalu
+    /// Dukung Pengembangan; kanan (1/3) adalah panel QRIS sticky di
+    /// luar area gulir sehingga tetap terlihat saat kolom kiri
+    /// digulir. Di layar sempit kolom kanan turun ke bawah dan
+    /// seluruh halaman menggulir bersama (masing-masing selebar penuh).
     fn ui_bantuan(&mut self, ui: &mut egui::Ui) {
+        if !self.update_cek_pernah {
+            self.mulai_cek_update();
+        }
         let p = self.palette;
         let avail = ui.available_width();
         let (left_w, right_w) = if avail >= 760.0 {
@@ -4880,121 +5551,93 @@ impl SchoolBellApp {
             (avail, avail)
         };
 
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.vertical(|ui| {
-                ui.set_width(left_w);
-                card(ui, &p, p.surface, |ui| {
-                    ui.set_width(ui.available_width());
-                    section_title(ui, "Bantuan", &p);
-                    ui.add_space(10.0);
-                    shortcut_row(ui, "Esc", "Hentikan bunyi", &p);
-                    ui.add_space(8.0);
-                    shortcut_row(ui, "Ctrl+S", "Simpan jam (di window form)", &p);
-                    ui.add_space(10.0);
-                    ui.label(
-                        egui::RichText::new("Bel tidak berbunyi?")
-                            .strong()
-                            .color(p.on_surface),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "• Periksa volume dan pilihan speaker di seksi Suara, lalu tekan Tes speaker.",
-                        )
-                        .color(p.on_surface),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "• Pastikan hari ini bukan hari libur dan profil yang aktif sudah benar.",
-                        )
-                        .color(p.on_surface),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "• Pastikan komputer menyala dan tidak dalam mode tidur.",
-                        )
-                        .color(p.on_surface),
-                    );
-                    ui.label(
-                        egui::RichText::new("• Tab History menunjukkan penyebab bel gagal.")
-                            .color(p.on_surface),
-                    );
-                    if tonal_button(ui, "Buka History", &p).clicked() {
-                        self.tab = Tab::Riwayat;
-                        self.reload_history();
-                    }
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.label(
-                        egui::RichText::new("Ravaa Bell, oleh Ravaa Creative").color(p.on_surface),
-                    );
-                    variant_label(
-                        ui,
-                        format!(
-                            "Aplikasi bel sekolah otomatis · versi {}",
-                            env!("CARGO_PKG_VERSION")
-                        ),
-                        &p,
-                    );
-                });
-                ui.add_space(12.0);
-
-                // --- Dukung pengembangan (donasi) — QRIS ada di kolom
-                //     kanan, jadi tanpa tombol/jendela.
-                card(ui, &p, p.surface, |ui| {
-                    ui.set_width(ui.available_width());
-                    section_title(ui, "Dukung Pengembangan", &p);
-                    ui.add_space(6.0);
-                    variant_label(
-                        ui,
-                        "Ravaa Bell gratis selamanya. Kalau aplikasi ini membantu sekolah Anda, traktir kopi untuk tim Ravaa Creative — scan QRIS di sebelah kanan.",
-                        &p,
-                    );
-                    ui.add_space(6.0);
-                    variant_label(
-                        ui,
-                        "Donasi dipakai untuk pemeliharaan, perbaikan bug, dan fitur baru.",
-                        &p,
-                    );
-                });
+        let lebar_dua_kolom = avail >= 760.0;
+        if lebar_dua_kolom {
+            // Dua sel eksplisit setinggi area konten. Kolom kiri
+            // adalah satu-satunya ScrollArea; QRIS berada di luar
+            // area gulir sehingga tetap pada posisinya (sticky).
+            // `horizontal_wrapped` tidak dipakai di sini karena tinggi
+            // selnya tidak stabil pada frame pertama.
+            let tinggi = ui.available_height();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, tinggi),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_width(left_w);
+                        ui.set_max_width(left_w);
+                        ui.set_min_height(tinggi);
+                        ui.set_max_height(tinggi);
+                        egui::ScrollArea::vertical()
+                            .id_salt("bantuan-kiri")
+                            .auto_shrink([false, false])
+                            .max_height(tinggi)
+                            .show(ui, |ui| {
+                                ui.set_width(left_w);
+                                self.ui_bantuan_kiri(ui, &p);
+                            });
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2(right_w, tinggi),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_width(right_w);
+                        ui.set_max_width(right_w);
+                        ui.set_min_height(tinggi);
+                        ui.set_max_height(tinggi);
+                        self.ui_qris(ui, &p);
+                    },
+                );
             });
-
-            // --- Kolom kanan: gambar QRIS selalu tampil ---
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.set_width(right_w);
-                card(ui, &p, p.surface, |ui| {
-                    ui.set_width(ui.available_width());
-                    section_title(ui, "Traktir Kopi — QRIS", &p);
-                    ui.add_space(6.0);
-                    // Gambar didekode sekali ke tekstur (egui 0.29 tidak
-                    // punya decoder bawaan), lalu disimpan di cache.
-                    if self.qris_texture.is_none() {
-                        let ctx = ui.ctx().clone();
-                        self.qris_texture = Some(load_qris_texture(&ctx));
-                    }
-                    if let Some(tex) = &self.qris_texture {
-                        let size = tex.size_vec2();
-                        let scale = (ui.available_width() / size.x).min(480.0 / size.y);
-                        let dim = size * scale;
-                        ui.horizontal(|ui| {
-                            ui.add_space(((ui.available_width() - dim.x) / 2.0).max(0.0));
-                            ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                                tex.id(),
-                                dim,
-                            )));
-                        });
-                    }
-                    ui.add_space(6.0);
-                    variant_label(
-                        ui,
-                        "Scan untuk donasi ke Ravaa Creative — terima kasih!",
-                        &p,
-                    );
+        } else {
+            // Layar sempit: satu guliran halaman penuh; QRIS turun
+            // ke bawah dan ikut tergulir secara wajar.
+            egui::ScrollArea::vertical()
+                .id_salt("bantuan-penuh")
+                .auto_shrink([false, false])
+                .max_height(ui.available_height())
+                .show(ui, |ui| {
+                    ui.set_width(left_w);
+                    self.ui_bantuan_kiri(ui, &p);
+                    ui.add_space(12.0);
+                    ui.set_width(right_w);
+                    self.ui_qris(ui, &p);
                 });
-            });
-        });
+        }
         ui.add_space(12.0);
+    }
+
+    /// Kartu QRIS. Pada layout lebar kartu ini berada di luar
+    /// ScrollArea kolom kiri, jadi posisinya sticky; pada layar
+    /// sempit kartu ini ikut tergulir setelah kolom kiri.
+    fn ui_qris(&mut self, ui: &mut egui::Ui, p: &Palette) {
+        card(ui, p, p.surface, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "Traktir Kopi — QRIS", p);
+            ui.add_space(6.0);
+            // Gambar didekode sekali ke tekstur (egui 0.29 tidak
+            // punya decoder bawaan), lalu disimpan di cache.
+            if self.qris_texture.is_none() {
+                let ctx = ui.ctx().clone();
+                self.qris_texture = Some(load_qris_texture(&ctx));
+            }
+            if let Some(tex) = &self.qris_texture {
+                let size = tex.size_vec2();
+                let scale = (ui.available_width() / size.x).min(480.0 / size.y);
+                let dim = size * scale;
+                ui.horizontal(|ui| {
+                    ui.add_space(((ui.available_width() - dim.x) / 2.0).max(0.0));
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                        tex.id(),
+                        dim,
+                    )));
+                });
+            }
+            ui.add_space(6.0);
+            variant_label(ui, "Scan untuk donasi ke Ravaa Creative — terima kasih!", p);
+        });
     }
 }
 
@@ -5484,6 +6127,23 @@ mod tests {
                 egui::vec2(800.0 / 0.85, 600.0 / 0.85),
             )),
             events,
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| app.render(ctx))
+    }
+
+    fn run_frame_close(app: &mut SchoolBellApp, ctx: &egui::Context) -> egui::FullOutput {
+        let mut info = egui::ViewportInfo::default();
+        info.events.push(egui::ViewportEvent::Close);
+        let mut viewports = egui::ViewportIdMap::default();
+        viewports.insert(egui::ViewportId::ROOT, info);
+        let raw = egui::RawInput {
+            viewport_id: egui::ViewportId::ROOT,
+            viewports,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0 / 0.85, 600.0 / 0.85),
+            )),
             ..Default::default()
         };
         ctx.run(raw, |ctx| app.render(ctx))
@@ -6304,6 +6964,327 @@ mod tests {
                 pasangan[0].top()
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Popup close: perilaku "tanya" (bawaan) membuka popup pilihan;
+    /// klik "Sembunyikan ke Tray" dengan centang Ingat menyimpan
+    /// `perilaku_tutup = "tray"` permanen dan menyembunyikan;
+    /// sinkron tray membawa perubahan dari web ke radio Pengaturan.
+    #[test]
+    fn popup_close_ingatsimpan_dan_sinkron_web() {
+        // Dialog kini berada di dalam window utama, jadi kliknya
+        // bisa disimulasikan langsung dari harness. Test ini juga
+        // memastikan ketiga tombol benar-benar satu baris dan sama
+        // lebar (regresi screenshot: tombol pertama membungkus dua
+        // baris dan kolom-kolomnya tidak rata).
+        fn klik_label(app: &mut SchoolBellApp, ctx: &egui::Context, cari: &str) -> egui::Rect {
+            let out = run_frame(app, ctx, vec![]);
+            let (r, _) = collect_texts(&out.shapes)
+                .into_iter()
+                .find(|(_, t)| t == cari)
+                .unwrap_or_else(|| panic!("label {cari:?} harus tampil di dialog"));
+            let pos = r.center();
+            let _ = run_frame(
+                app,
+                ctx,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            r
+        }
+
+        fn rect_tombol_dialog(out: &egui::FullOutput, teks: &str) -> egui::Rect {
+            let (label, _) = collect_texts(&out.shapes)
+                .into_iter()
+                .find(|(_, t)| t == teks)
+                .unwrap_or_else(|| panic!("label tombol {teks:?} harus tampil"));
+            collect_rects(&out.shapes)
+                .into_iter()
+                .map(|(r, _)| r)
+                .filter(|r| {
+                    label.center().x >= r.left()
+                        && label.center().x <= r.right()
+                        && label.center().y >= r.top()
+                        && label.center().y <= r.bottom()
+                        && (36.0..=44.0).contains(&r.height())
+                })
+                .max_by_key(|r| r.width() as i32)
+                .unwrap_or_else(|| panic!("latar tombol {teks:?} tidak ditemukan"))
+        }
+
+        let (mut app, ctx, dir) = test_app("popup-close");
+        let ctrl = Arc::new(crate::tray::TrayControl::new());
+        ctrl.set_available(true);
+        app.set_tray(ctrl.clone());
+        assert_eq!(app.state.config().perilaku_tutup, "tanya");
+        assert_eq!(app.perilaku_tutup_draft, 0);
+        let _ = run_frame(&mut app, &ctx, vec![]);
+        let _ = run_frame(&mut app, &ctx, vec![]);
+
+        // Handler close "tanya" membuka dialog internal; aplikasi
+        // TIDAK keluar dan TIDAK langsung sembunyi.
+        app.close_prompt_open = true;
+        let _ = run_frame(&mut app, &ctx, vec![]);
+        let out = run_frame(&mut app, &ctx, vec![]);
+        assert!(app.close_prompt_open, "dialog pemilih close harus terbuka");
+        assert!(
+            !app.window_hidden && !app.quit_confirmed,
+            "tanya tidak boleh langsung sembunyi/keluar"
+        );
+
+        // Tiga tombol dialog tersusun satu baris dan sama lebar.
+        let tray_rect = rect_tombol_dialog(&out, "Sembunyikan ke Tray");
+        let batal_rect = rect_tombol_dialog(&out, "Batal");
+        let keluar_rect = rect_tombol_dialog(&out, "Keluar");
+        let lebar = [tray_rect.width(), batal_rect.width(), keluar_rect.width()];
+        assert!(
+            lebar.windows(2).all(|w| (w[0] - w[1]).abs() < 2.0),
+            "ketiga tombol dialog harus sama lebar: {lebar:?}"
+        );
+        assert!(
+            (tray_rect.center().y - batal_rect.center().y).abs() < 2.0
+                && (batal_rect.center().y - keluar_rect.center().y).abs() < 2.0,
+            "ketiga tombol dialog harus sejajar satu baris"
+        );
+        assert!(
+            tray_rect.right() < batal_rect.left() && batal_rect.right() < keluar_rect.left(),
+            "urutan kolom dialog harus Tray | Batal | Keluar"
+        );
+
+        // Centang Ingat di atas tombol, lalu klik Tray lewat pointer
+        // sungguhan pada harness untuk membuktikan jalur UI-nya.
+        let ingat_rect = klik_label(&mut app, &ctx, "Ingat pilihan ini (jangan tanya lagi)");
+        assert!(
+            app.close_remember,
+            "centang Ingat harus aktif setelah diklik"
+        );
+        assert!(
+            ingat_rect.bottom() < tray_rect.top(),
+            "centang Ingat harus berada di atas baris tombol"
+        );
+        klik_label(&mut app, &ctx, "Sembunyikan ke Tray");
+        assert_eq!(
+            app.state.config().perilaku_tutup,
+            "tray",
+            "centang Ingat harus menyimpan perilaku_tutup=tray permanen"
+        );
+        assert_eq!(app.perilaku_tutup_draft, 1);
+        assert!(
+            app.window_hidden,
+            "window harus sembunyi ke tray setelah memilih Tray"
+        );
+        assert!(
+            !app.quit_confirmed,
+            "sembunyi ke tray bukan keluar aplikasi"
+        );
+        assert!(
+            !app.close_prompt_open,
+            "window pemilih harus tertutup setelah memilih"
+        );
+        assert!(
+            app.penutupan_diproses,
+            "penutupan ke tray harus ditandai agar event Close internal tidak diproses ulang"
+        );
+
+        // egui-winit mengubah ViewportCommand::Close kita menjadi
+        // ViewportEvent::Close pada pass berikutnya. Handler tidak
+        // boleh menganggapnya klik X baru, membuka dialog lagi, atau
+        // mengirim CancelClose yang menggagalkan penutupan.
+        let out = run_frame_close(&mut app, &ctx);
+        let commands = &out
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .expect("output viewport root harus ada")
+            .commands;
+        assert!(
+            !commands
+                .iter()
+                .any(|c| matches!(c, egui::ViewportCommand::CancelClose)),
+            "event Close internal setelah Tray tidak boleh dibatalkan lagi"
+        );
+        assert!(
+            !app.close_prompt_open && !app.quit_confirm_open,
+            "event Close internal setelah Tray tidak boleh membuka dialog"
+        );
+
+        // Tampilkan lagi, lalu ubah dari "web" (langsung ke config)
+        // + sync: radio Pengaturan ikut berubah.
+        app.show_from_tray(&ctx);
+        app.state
+            .config
+            .update(|c| c.perilaku_tutup = "keluar".to_string());
+        ctrl.request_sync();
+        let _ = run_frame(&mut app, &ctx, vec![]);
+        assert_eq!(
+            app.perilaku_tutup_draft, 2,
+            "perubahan dari web harus tersinkron ke radio Pengaturan"
+        );
+
+        // Batal dari dialog close: config tidak berubah dan dialog
+        // benar-benar hilang, termasuk bila winit masih membawa
+        // event Close yang sama pada pass berikutnya.
+        app.state
+            .config
+            .update(|c| c.perilaku_tutup = "tanya".to_string());
+        let _ = run_frame_close(&mut app, &ctx);
+        assert!(
+            app.close_prompt_open,
+            "klik X asli harus membuka dialog close"
+        );
+        klik_label(&mut app, &ctx, "Batal");
+        assert_eq!(app.state.config().perilaku_tutup, "tanya");
+        assert!(!app.close_prompt_open && !app.window_hidden);
+        let out = run_frame(&mut app, &ctx, vec![]);
+        let texts = collect_texts(&out.shapes);
+        assert!(
+            !texts.iter().any(|(_, t)| t == "Tutup Ravaa Bell"),
+            "dialog close tidak boleh digambar lagi setelah Batal"
+        );
+
+        // Event close lama yang masih terbawa pass berikutnya tidak
+        // boleh membuka dialog yang baru saja dibatalkan.
+        let _ = run_frame_close(&mut app, &ctx);
+        assert!(
+            !app.close_prompt_open && !app.quit_confirm_open && !app.window_hidden,
+            "event close lama setelah Batal tidak boleh membuka dialog lagi"
+        );
+        let _ = run_frame(&mut app, &ctx, vec![]);
+        let _ = run_frame_close(&mut app, &ctx);
+        assert!(
+            app.close_prompt_open,
+            "klik X baru setelah event lama hilang harus membuka dialog lagi"
+        );
+        app.close_prompt_open = false;
+
+        // Kartu Perilaku Window benar-benar tampil di Pengaturan.
+        app.tab = Tab::Pengaturan;
+        let _ = run_frame_tall(&mut app, &ctx);
+        let out = run_frame_tall(&mut app, &ctx);
+        let texts = collect_texts(&out.shapes);
+        assert!(
+            texts.iter().any(|(_, t)| t == "Perilaku Window"),
+            "judul kartu Perilaku Window harus tampil di Pengaturan"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QRIS bersifat sticky pada layout lebar: saat kolom kiri
+    /// digulir dengan wheel, posisi judul QRIS tidak ikut bergerak.
+    #[test]
+    fn qris_sticky_saat_kolom_kiri_digulir() {
+        fn rect_teks(out: &egui::FullOutput, cari: &str) -> egui::Rect {
+            collect_texts(&out.shapes)
+                .into_iter()
+                .find(|(_, t)| t == cari)
+                .map(|(r, _)| r)
+                .unwrap_or_else(|| panic!("teks {cari:?} harus tampil"))
+        }
+        fn frame_pendek(
+            app: &mut SchoolBellApp,
+            ctx: &egui::Context,
+            events: Vec<egui::Event>,
+        ) -> egui::FullOutput {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 620.0),
+                )),
+                max_texture_side: Some(8192),
+                events,
+                ..Default::default()
+            };
+            ctx.run(raw, |ctx| app.render(ctx))
+        }
+
+        let (mut app, ctx, dir) = test_app("qris-sticky");
+        app.tab = Tab::Bantuan;
+        app.update_cek_pernah = true;
+        let _ = frame_pendek(&mut app, &ctx, vec![]);
+        let sebelum = frame_pendek(&mut app, &ctx, vec![]);
+        let qris_sebelum = rect_teks(&sebelum, "Traktir Kopi — QRIS");
+        let kiri_sebelum = rect_teks(&sebelum, "Bantuan");
+        let pos = egui::pos2(kiri_sebelum.center().x, kiri_sebelum.center().y);
+        let _ = frame_pendek(
+            &mut app,
+            &ctx,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0.0, -6.0),
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+        let sesudah = frame_pendek(&mut app, &ctx, vec![]);
+        let qris_sesudah = rect_teks(&sesudah, "Traktir Kopi — QRIS");
+        assert!(
+            (qris_sebelum.center().y - qris_sesudah.center().y).abs() < 2.0,
+            "QRIS sticky tidak boleh ikut bergulir: sebelum {} sesudah {}",
+            qris_sebelum.center().y,
+            qris_sesudah.center().y
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Kartu Pembaruan mempoll hasil thread cek dan menampilkan
+    /// status di samping tombol; untuk rilis yang lebih baru teks
+    /// "Versi baru v… tersedia" muncul di atas tombol.
+    #[test]
+    fn kartu_pembaruan_status_dan_info_versi_baru() {
+        let (mut app, ctx, dir) = test_app("update-card");
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.update_rx = Some(rx);
+        app.update_sedang_cek = true;
+        app.update_cek_pernah = true;
+        app.update_pesan = "Memeriksa rilis terbaru…".into();
+        let _ = tx.send(Ok(UpdateEvent::Dicek(crate::update::ReleaseInfo {
+            tag: "v99.0.0".into(),
+            version: "99.0.0".into(),
+            name: "School Bell v99.0.0".into(),
+            html_url: "https://example.invalid/release".into(),
+            assets: Vec::new(),
+            checksums: Vec::new(),
+        })));
+
+        app.tab = Tab::Bantuan;
+        let _ = run_frame_tall(&mut app, &ctx);
+        let out = run_frame_tall(&mut app, &ctx);
+        let texts = collect_texts(&out.shapes);
+        assert!(
+            texts.iter().any(|(_, t)| t == "Pembaruan"),
+            "judul kartu Pembaruan harus tampil"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|(_, t)| t == "Versi baru v99.0.0 tersedia."),
+            "info versi baru harus tampil di atas tombol Pembaruan"
+        );
+        assert!(
+            texts.iter().any(|(_, t)| t == "Pasang Pembaruan"),
+            "tombol harus berubah menjadi Pasang Pembaruan bila versi baru ada"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|(_, t)| t.contains("Versi v99.0.0 tersedia")),
+            "status di samping tombol harus menyebut versi terbaru"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

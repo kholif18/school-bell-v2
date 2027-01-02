@@ -110,7 +110,7 @@ h3{margin:0 0 6px;font-size:20px}
     </div>
     <div class="sep"></div>
     <div class="foot">
-      <div class="mixed">Ravaa Bell v2.0.0</div>
+      <div class="mixed">Ravaa Bell v2.1.0</div>
       <div id="appHost" class="mixed"></div>
       <div class="mixed">© <span id="appYear">2026</span> Ravaa Creative. All rights reserved.</div>
     </div>
@@ -241,6 +241,15 @@ h3{margin:0 0 6px;font-size:20px}
           <label><input id="autostart2" type="checkbox"> Jalankan otomatis saat PC dinyalakan</label>
         </div>
         <div class="hint">File autostart dibuat/dihapus di ~/.config/autostart/school-bell.desktop sesuai toggle ini.</div>
+      </section>
+      <section class="card">
+        <h3>Perilaku Window</h3>
+        <div class="row" style="flex-direction:column;align-items:flex-start;gap:8px">
+          <label><input type="radio" name="perilakuTutup" value="tanya"> Selalu tanya saat tombol tutup ditekan (bawaan)</label>
+          <label><input type="radio" name="perilakuTutup" value="tray"> Sembunyikan ke tray — aplikasi tetap jalan, bel tetap berbunyi</label>
+          <label><input type="radio" name="perilakuTutup" value="keluar"> Tanya konfirmasi lalu keluar aplikasi</label>
+        </div>
+        <div class="hint">Berlaku untuk tombol X window aplikasi desktop.</div>
       </section>
       <section class="card">
         <h3>Zona waktu &amp; nada Bel Pulang</h3>
@@ -382,6 +391,7 @@ function isiPengaturan(st){
   if(document.activeElement!==$("tzInput")) $("tzInput").value=st.timezone||"";
   if(document.activeElement!==$("pulangAudio")) $("pulangAudio").value=st.manual_bell_audio||"";
   $("webInfo").textContent="Server web: "+(st.web_enabled?"aktif":"nonaktif")+" — "+(st.web_host||"")+(st.web_port?":"+st.web_port:"");
+  sinkronPerilaku(st.perilaku_tutup||"tanya");
 }
 function pilihProfil(e){
   selectedProfileId=+e.target.value||null;editingId=null;fillForm(null);
@@ -395,6 +405,9 @@ async function aktifkanProfil(pesan){
 function pasangVolume(id,labelId){
   $(id).onchange=e=>{api("/api/settings",{method:"POST",body:JSON.stringify({volume:+e.target.value})});};
   $(id).oninput=e=>{$(labelId).textContent=e.target.value;};
+}
+function sinkronPerilaku(v){
+  document.querySelectorAll('input[name="perilakuTutup"]').forEach(r=>{r.checked=(r.value===v);});
 }
 function pasangAutostart(id){
   $(id).onchange=e=>{api("/api/settings",{method:"POST",body:JSON.stringify({autostart:e.target.checked})});};
@@ -540,6 +553,9 @@ $("btnTest").onclick=async()=>{await api("/api/test-bell",{method:"POST",body:"{
 $("btnStopBell").onclick=async()=>{await api("/api/stop-bell",{method:"POST"});};
 pasangVolume("volume","volVal"); pasangVolume("volume2","volVal2");
 pasangAutostart("autostart"); pasangAutostart("autostart2");
+document.querySelectorAll('input[name="perilakuTutup"]').forEach(r=>{
+  r.onchange=e=>{if(e.target.checked)api("/api/settings",{method:"POST",body:JSON.stringify({perilaku_tutup:e.target.value})});};
+});
 $("btnSaveTz").onclick=async()=>{
   try{await api("/api/settings",{method:"POST",body:JSON.stringify({timezone:$("tzInput").value.trim()})});$("settingsMsg").textContent="Zona waktu disimpan.";refresh();}
   catch(err){$("settingsMsg").textContent=err.message;}

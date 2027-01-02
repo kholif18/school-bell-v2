@@ -365,6 +365,7 @@ async fn get_settings(State(state): State<Arc<AppState>>) -> ApiResult {
         "autostart": cfg.autostart, "web_enabled": cfg.web_enabled,
         "web_host": cfg.web_host, "web_port": cfg.web_port,
         "manual_bell_audio": cfg.manual_bell_audio,
+        "perilaku_tutup": cfg.perilaku_tutup,
     }))
 }
 
@@ -375,6 +376,7 @@ struct UpdateSettingsBody {
     timezone: Option<String>,
     autostart: Option<bool>,
     manual_bell_audio: Option<String>,
+    perilaku_tutup: Option<String>,
 }
 
 async fn update_settings(
@@ -406,6 +408,11 @@ async fn update_settings(
         if let Some(m) = &body.manual_bell_audio {
             c.manual_bell_audio = m.clone();
         }
+        if let Some(p) = &body.perilaku_tutup {
+            if matches!(p.as_str(), "tanya" | "tray" | "keluar") {
+                c.perilaku_tutup = p.clone();
+            }
+        }
     });
     state.audio.set_volume(cfg.volume);
     if let Some(enabled) = autostart_apply {
@@ -414,6 +421,7 @@ async fn update_settings(
     ok(json!({
         "volume": cfg.volume, "theme": cfg.theme, "timezone": cfg.timezone,
         "autostart": cfg.autostart, "manual_bell_audio": cfg.manual_bell_audio,
+        "perilaku_tutup": cfg.perilaku_tutup,
     }))
 }
 

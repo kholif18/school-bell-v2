@@ -1,6 +1,6 @@
 # School Bell Automation v2 (Rust)
 
-![Version](https://img.shields.io/badge/version-2.0.0-blue)
+![Version](https://img.shields.io/badge/version-2.1.0-blue)
 ![Platform](https://img.shields.io/badge/platform-GNU%2FLinux-green)
 ![License](https://img.shields.io/badge/license-MIT-orange)
 
@@ -18,7 +18,7 @@ Aplikasi desktop (GUI):
 
 ![Aplikasi desktop School Bell — tab Schedules](docs/gui-desktop.png)
 
-## Fitur v2.0
+## Fitur v2.1
 
 - Bel otomatis sesuai jadwal (dari DB, langsung berlaku tanpa reload)
 - Banyak **profil jadwal** (mis. Reguler, Jumat pendek, Libur) — satu aktif
@@ -53,10 +53,10 @@ Paket jadi tersedia di halaman **Releases** repo ini:
 
 | File | Untuk pengguna |
 |---|---|
-| `SchoolBell-2.0.0-x86_64.AppImage` | semua distro — jalan langsung tanpa install |
-| `school-bell_2.0.0-1_amd64.deb` | Debian/Ubuntu (`sudo apt install`) |
-| `school-bell-2.0.0-1.x86_64.rpm` | Fedora/RHEL (`sudo dnf install`) |
-| `school-bell-2.0.0-linux-x86_64.tar.gz` | extract, lalu `./install.sh --skip-build` |
+| `SchoolBell-2.1.0-x86_64.AppImage` | semua distro — jalan langsung tanpa install |
+| `school-bell_2.1.0-1_amd64.deb` | Debian/Ubuntu (`sudo apt install`) |
+| `school-bell_2.1.0-1.x86_64.rpm` | Fedora/RHEL (`sudo dnf install`) |
+| `school-bell-2.1.0-linux-x86_64.tar.gz` | extract, lalu `./install.sh --skip-build` |
 
 Panduan lengkap tiap cara, update, uninstall, dan kendala umum:
 **[INSTALL.md](INSTALL.md)**.
@@ -117,13 +117,13 @@ tests/        smoke test DB, autostart, web (tanpa display)
 Panduan pengembangan (untuk manusia & AI agent): **[`.opencode/agent/AGENTS.md`](.opencode/agent/AGENTS.md)**
 dan skill di `.opencode/skills/`.
 
-## Batasan v2.0 yang disadari
+## Batasan v2.1 yang disadari
 
 - Layar kecil (monitor 14" 1366×768) didukung: navigasi otomatis pindah ke bawah bila lebar jendela <1150px.
 - Bel yang terlewat saat PC mati/tidur tidak dikejar (tidak bunyi susulan).
 - Menutup window = aplikasi sembunyi ke tray; keluar penuh lewat menu tray (ikon di bilah sistem).
 - Restore backup & update checker belum ada (baru tombol Backup).
-- Fokus GNU/Linux; Windows di luar scope v2.0.
+- Fokus GNU/Linux. Updater mengenali aset `.exe`/`.msi` bila rilis menyediakannya, tetapi porting tray/autostart Windows belum selesai sehingga paket Windows belum diklaim siap.
 - Web dashboard tanpa login — hanya untuk LAN terpercaya, jangan ekspos ke internet.
 
 ## Lisensi

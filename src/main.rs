@@ -1,6 +1,6 @@
 //! School Bell Automation v2 — entrypoint desktop GNU/Linux.
 //!
-//! Satu binary, dua peran:
+//! Satu binary, tiga peran:
 //! - **Induk** (default): thread scheduler + web dashboard, ikon
 //!   tray sistem, dan loop kendali proses GUI anak. Berjalan
 //!   terus walau window ditutup — bel tetap berbunyi dari tray.
@@ -12,6 +12,10 @@
 //!   window tidak bisa disembunyikan dari dalam loop egui yang
 //!   sama; proses anak yang keluar membuat kompositor langsung
 //!   menghapus window-nya tanpa sisa.
+//! - **Dialog keluar** (`--exit-dialog`): jendela kecil konfirmasi
+//!   keluar untuk menu Keluar tray saat GUI utama sedang sembunyi,
+//!   supaya window utama tidak ikut terbuka hanya untuk dialog.
+//!   Induk menunggu hasil proses ini (stdin-nya tetap terbuka).
 //!
 //! Perintah tray diteruskan induk ke anak lewat stdin anak
 //! (`show`/`hide`/`quit`/`sync`). Kode keluar anak: `0` =
@@ -36,6 +40,9 @@ fn main() {
 
     if std::env::args().any(|a| a == "--gui-child") {
         std::process::exit(gui_child());
+    }
+    if std::env::args().any(|a| a == "--exit-dialog") {
+        std::process::exit(exit_dialog());
     }
     parent_main();
 }
@@ -142,6 +149,139 @@ fn gui_child() -> i32 {
     }
 }
 
+/// Aplikasi dialog keluar kecil (jendela egui tersendiri, tanpa
+/// GUI utama). Keputusan dibagi ke induk lewat `hasil`.
+struct DialogKeluar {
+    hasil: Arc<std::sync::Mutex<Option<i32>>>,
+}
+
+impl eframe::App for DialogKeluar {
+    fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
+        use eframe::egui;
+        let p = school_bell::ui::theme::apply(ctx, "dark-v1", 0.85);
+        let mut hasil = self.hasil.lock().expect("hasil dialog beracun");
+        let mut batal = false;
+        let mut keluar = false;
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .rounding(egui::Rounding::same(8.0))
+                    .inner_margin(egui::Margin::same(20.0)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(340.0);
+                ui.set_min_width(340.0);
+                ui.set_max_width(340.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Sistem bel akan berhenti dan aplikasi keluar.\nYakin ingin keluar?",
+                    )
+                    .color(p.on_surface),
+                );
+                ui.add_space(16.0);
+                let gap = ui.spacing().item_spacing.x.max(8.0);
+                let col = ((ui.available_width() - gap) / 2.0).max(120.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(col, 40.0),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
+                            ui.set_min_width(col);
+                            ui.set_max_width(col);
+                            ui.set_min_height(40.0);
+                            if ui
+                                .add_sized(
+                                    [col, 40.0],
+                                    egui::Button::new(egui::RichText::new("Batal").strong())
+                                        .fill(p.surface_low)
+                                        .rounding(egui::Rounding::same(10.0)),
+                                )
+                                .clicked()
+                            {
+                                batal = true;
+                            }
+                        },
+                    );
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(col, 40.0),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
+                            ui.set_min_width(col);
+                            ui.set_max_width(col);
+                            ui.set_min_height(40.0);
+                            if ui
+                                .add_sized(
+                                    [col, 40.0],
+                                    egui::Button::new(
+                                        egui::RichText::new("Keluar")
+                                            .strong()
+                                            .color(p.on_error_container),
+                                    )
+                                    .fill(p.error_container)
+                                    .rounding(egui::Rounding::same(10.0)),
+                                )
+                                .clicked()
+                            {
+                                keluar = true;
+                            }
+                        },
+                    );
+                });
+            });
+        if keluar {
+            *hasil = Some(3);
+        } else if batal || ctx.input(|i| i.viewport().close_requested()) {
+            if batal {
+                *hasil = Some(0);
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                *hasil = Some(0);
+            }
+        }
+        if hasil.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+}
+
+/// Peran dialog keluar (`--exit-dialog`): SATU jendela kecil egui
+/// tanpa seluruh GUI utama. Induk menunggu proses ini selesai;
+/// kode 3 = user memilih Keluar, selain itu = batal.
+fn exit_dialog() -> i32 {
+    let state = build_state();
+    let cfg = state.config();
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Keluar dari Ravaa Bell")
+            .with_inner_size([380.0, 165.0])
+            .with_min_inner_size([380.0, 150.0])
+            .with_resizable(false)
+            .with_window_level(eframe::egui::WindowLevel::AlwaysOnTop),
+        ..Default::default()
+    };
+    let hasil = Arc::new(std::sync::Mutex::new(None::<i32>));
+    let hasil_app = hasil.clone();
+    let app = DialogKeluar { hasil: hasil_app };
+    let result = eframe::run_native(
+        "Keluar dari Ravaa Bell",
+        options,
+        Box::new(move |cc| {
+            school_bell::ui::theme::apply(&cc.egui_ctx, &cfg.theme, cfg.ui_scale);
+            Ok(Box::new(app) as Box<dyn eframe::App>)
+        }),
+    );
+    match result {
+        Ok(()) => hasil.lock().expect("hasil dialog beracun").unwrap_or(0),
+        Err(e) => {
+            tracing::error!("dialog keluar gagal: {e:#}");
+            1
+        }
+    }
+}
+
 /// Data pemulihan GUI dari env yang dipasang induk saat spawn.
 fn restore_from_env() -> Option<school_bell::tray::GuiRestoreData> {
     let tab_index: usize = std::env::var("SCHOOL_BELL_RESTORE_TAB")
@@ -167,6 +307,7 @@ fn spawn_gui_child(
 
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
     cmd.arg("--gui-child").stdin(std::process::Stdio::piped());
+    // (dialog keluar memakai spawn_exit_dialog di bawah)
     if let Some(r) = restore {
         cmd.env("SCHOOL_BELL_RESTORE_TAB", r.tab_index.to_string());
         if let Some(pid) = r.selected_profile {
@@ -176,6 +317,16 @@ fn spawn_gui_child(
     let mut child = cmd.spawn()?;
     let stdin = child.stdin.take().expect("stdin anak harus dipipe");
     Ok((child, stdin))
+}
+
+/// Spawn proses dialog keluar kecil (`--exit-dialog`). Dibandingkan
+/// membuka GUI utama, proses ini hanya menggambar satu jendela
+/// konfirmasi — window utama tetap sembunyi di tray.
+fn spawn_exit_dialog(_state: &Arc<AppState>) -> std::io::Result<std::process::Child> {
+    std::process::Command::new(std::env::current_exe()?)
+        .arg("--exit-dialog")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
 }
 
 fn send_line(stdin: &mut Option<std::process::ChildStdin>, line: &str) {
@@ -248,14 +399,27 @@ fn parent_main() {
 
         if child.is_none() {
             if tray_control.peek_quit() {
+                // GUI utama sedang sembunyi: tampilkan HANYA dialog
+                // keluar kecil (proses --exit-dialog), bukan window
+                // utama. Induk menunggu hasilnya tanpa memblokir
+                // scheduler (thread ini tidur 250ms per putaran).
                 tray_control.take_quit();
-                match spawn_gui_child(&state) {
-                    Ok((c, s)) => {
-                        child = Some(c);
-                        child_stdin = Some(s);
-                        send_line(&mut child_stdin, "quit");
+                match spawn_exit_dialog(&state) {
+                    Ok(mut dlg) => {
+                        // Biarkan stdin dialog tetap terbuka-thread
+                        // pembaca di anak akan keluar sendiri saat
+                        // proses induk... tidak: stdin kita tutup
+                        // setelah wait agar anak tidak menggantung.
+                        let code = dlg.wait().ok().and_then(|s| s.code());
+                        if code == Some(3) {
+                            tracing::info!(
+                                "keluar dikonfirmasi dari dialog tray — aplikasi berhenti"
+                            );
+                            break;
+                        }
+                        tracing::info!("dialog keluar dibatalkan (kode {code:?}) — tetap di tray");
                     }
-                    Err(e) => tracing::error!("gagal membuka GUI untuk dialog keluar: {e:#}"),
+                    Err(e) => tracing::error!("gagal membuka dialog keluar: {e:#}"),
                 }
             } else if tray_control.peek_show() {
                 tray_control.take_show();

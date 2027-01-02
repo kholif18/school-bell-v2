@@ -1,4 +1,4 @@
-# Instalasi School Bell v2
+# Instalasi School Bell v2.1
 
 Ada lima cara memasang. Semuanya menghasilkan aplikasi yang sama;
 data user (config, database, jadwal, riwayat) selalu tersimpan di
@@ -8,8 +8,8 @@ dari program — ganti cara pasang kapan pun tanpa kehilangan data.
 ## 1. AppImage (paling mudah, tanpa install)
 
 ```bash
-chmod +x SchoolBell-2.0.0-x86_64.AppImage
-./SchoolBell-2.0.0-x86_64.AppImage
+chmod +x SchoolBell-2.1.0-x86_64.AppImage
+./SchoolBell-2.1.0-x86_64.AppImage
 ```
 
 Tidak perlu root dan tidak mengubah sistem. Catatan: autostart
@@ -19,7 +19,7 @@ sementara) — bila butuh autostart, pakai cara 2–5.
 ## 2. Paket .deb (Debian/Ubuntu)
 
 ```bash
-sudo apt install ./school-bell_2.0.0-1_amd64.deb
+sudo apt install ./school-bell_2.1.0-1_amd64.deb
 school-bell
 ```
 
@@ -28,15 +28,15 @@ Program terpasang di `/usr/bin`; data tetap per-user di home.
 ## 3. Paket .rpm (Fedora/RHEL)
 
 ```bash
-sudo dnf install ./school-bell-2.0.0-1.x86_64.rpm
+sudo dnf install ./school-bell_2.1.0-1.x86_64.rpm
 school-bell
 ```
 
 ## 4. Tarball portable (.tar.gz)
 
 ```bash
-tar -xzf school-bell-2.0.0-linux-x86_64.tar.gz
-cd school-bell-2.0.0
+tar -xzf school-bell-2.1.0-linux-x86_64.tar.gz
+cd school-bell-2.1.0
 ./install.sh --skip-build    # pasang per-user ke ~/.local, tanpa sudo
 school-bell
 ```
@@ -73,6 +73,24 @@ semua varian nada ada di:
 <https://drive.ravaa.my.id/s/6cf0e9eea733155b6b49688cfeba4ca5>
 
 ## Update & uninstall
+
+### Lewat aplikasi
+
+Buka tab **Bantuan → Pembaruan**. Aplikasi memeriksa rilis stabil
+terbaru di GitHub; bila versi baru tersedia, tombolnya berubah
+menjadi **Pasang Pembaruan** dan statusnya tampil di samping
+tombol. Bila sudah terbaru, statusnya tertulis di samping tombol
+yang sama.
+
+- Paket portable (`.tar.gz`/AppImage): unduhan diverifikasi dengan
+  `SHA256SUMS`, lalu diekstrak/diganti dari dalam aplikasi.
+  Mulai ulang aplikasi sesudahnya untuk memakai versi baru.
+- Paket sistem (`.deb`/`.rpm`): aplikasi hanya mengunduh dan
+  memverifikasi paketnya, lalu menampilkan perintah `apt`/`dnf`.
+  Pemasangan sistem tetap dilakukan lewat terminal agar tidak
+  meminta hak akses diam-diam dari GUI.
+
+### Manual
 
 - Per-user (`install.sh`/tarball): jalankan `./install.sh` lagi
   untuk update; hapus dengan `./uninstall.sh`.

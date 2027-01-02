@@ -18,8 +18,9 @@ melalui menu Pengaturan**.
   Doc comment di kode juga Bahasa Indonesia.
 - **Git**: JANGAN `commit`/`push` kecuali user eksplisit minta. Diminta →
   cek `git status`, stage hanya file berubah, pesan gaya repo (`feat:`/`fix:`/`docs:`).
-- **Scope v2.0 diutamakan GNU/Linux**. Windows/macOS = out of scope sampai
-  dinyatakan lain. Jangan menambah layer kompatibilitas Windows diam-diam.
+- **Scope v2.1 diutamakan GNU/Linux**. Windows/macOS tetap belum didukung
+  penuh; updater hanya mengenali aset `.exe`/`.msi` bila rilis
+  menyediakannya.
 - **Verifikasi sebelum bilang selesai** (semua lulus):
   ```bash
   cargo fmt --check
@@ -67,7 +68,7 @@ Aplikasi desktop (1 proses, banyak thread)
 ## Struktur direktori (normatif — ikuti bila menambah file)
 
 ```
-school-bell-rs/                     # v2.0.0, folder ini adalah root project
+school-bell-rs/                     # v2.1.0, folder ini adalah root project
 ├── AGENTS.md                       # ringkasan + pointer ke file ini
 ├── DESIGN.md                       # panduan desain Ravaa Bell (token, susunan, halaman) — sumber kebenaran tema
 ├── README.md                       # cara pakai untuk guru/admin sekolah
@@ -165,12 +166,12 @@ file `school_bell.db` + `config.json` lama bisa disalin manual, skema cocok;
 - Nama tabel/kolom sama persis v1: `schedule_profiles`, `bell_schedules`,
   `bell_history`, `scheduler_state`.
 
-### Batasan v2.0 yang diketahui (jangan "perbaiki" diam-diam)
+### Batasan v2.1 yang diketahui (jangan "perbaiki" diam-diam)
 - Bel yang terlewat saat PC mati/sleep **tidak** dikejar (misfire) — tidak bunyi.
 - Menutup window = sembunyi ke tray (bel tetap jalan); keluar penuh
   hanya lewat menu tray **Keluar** (dialog konfirmasi).
 - Restore backup dari UI belum ada (baru tombol Backup).
-- Update checker v1 belum diporting.
+- Update checker sudah ada di tab Bantuan → Pembaruan (GitHub Releases untuk repo ini).
 
 ## Pola kode yang wajib diikuti
 

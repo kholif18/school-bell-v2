@@ -29,7 +29,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN_SRC="$ROOT/target/release/school-bell"
 VERSION="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$ROOT/Cargo.toml" | head -1)"
 OUT_DIR="$ROOT/dist"
-OUT="$OUT_DIR/SchoolBell-${VERSION:-2.0.0}-x86_64.AppImage"
+OUT="$OUT_DIR/SchoolBell-${VERSION:-2.1.0}-x86_64.AppImage"
 TOOLS_DIR="${SCHOOL_BELL_APPIMAGE_TOOLS:-${XDG_CACHE_HOME:-$HOME/.cache}/school-bell-appimage-tools}"
 
 # AppImage unduhan tidak butuh FUSE: selalu lewat --appimage-extract-and-run.
@@ -42,6 +42,9 @@ run_tool() {
 }
 
 # Cetak path tool: dari PATH bila ada, selain itu unduh ke cache.
+# Urutan argv penting di sini: $1=nama tool perintah, $2=nama file
+# cache, $3=URL. Pesan kemajuan harus ke stderr agar tidak tertukar
+# dengan path yang ditangkap pemanggil lewat $(tool_path ...).
 tool_path() {
     local cmd="$1" file="$2" url="$3"
     if command -v "$cmd" >/dev/null 2>&1; then
@@ -50,7 +53,7 @@ tool_path() {
     fi
     mkdir -p "$TOOLS_DIR"
     if [ ! -x "$TOOLS_DIR/$file" ]; then
-        echo "Mengunduh $cmd ke $TOOLS_DIR/$file ..."
+        echo "Mengunduh $cmd ke $TOOLS_DIR/$file ..." >&2
         curl --fail -L -o "$TOOLS_DIR/$file.tmp" "$url"
         mv "$TOOLS_DIR/$file.tmp" "$TOOLS_DIR/$file"
         chmod +x "$TOOLS_DIR/$file"

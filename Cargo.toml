@@ -1,6 +1,6 @@
 [package]
 name = "school-bell"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 license = "MIT"
 description = "School Bell Automation v2 — aplikasi bel sekolah otomatis untuk GNU/Linux (Rust)"
@@ -44,12 +44,16 @@ qrcode = { version = "0.15.0", default-features = false }
 # Klien HTTP blocking untuk sinkron kalender libur (.ics) di Pengaturan:
 # ringan, TLS rustls murni (tanpa dependensi sistem seperti OpenSSL).
 ureq = "2"
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
 # Dekode gambar QRIS donasi (JPEG) untuk jendela Help — hanya decoder.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-# Ikon tray sistem GNU/Linux (StatusNotifierItem/KDE) seperti tray v1;
-# blocking API = thread sendiri, tanpa mengganggu event loop egui.
+# Linux: ikon tray sistem (StatusNotifierItem/KDE) seperti tray v1
+# dan notifikasi desktop. Di Windows kedua crate Linux ini tidak
+# dikompilasi; GUI memakai fallback dialog keluar yang sudah ada.
+[target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.4", features = ["blocking"] }
-# Notifikasi desktop saat bel berbunyi (padanan pesan tray v1).
 notify-rust = "4"
 
 [dev-dependencies]

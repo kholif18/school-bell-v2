@@ -98,6 +98,13 @@ pub struct AppConfig {
     pub window_width: f32,
     #[serde(default)]
     pub window_height: f32,
+    /// Aksi tombol tutup window (X): `"tanya"` (popup selalu),
+    /// `"tray"` (sembunyi ke tray), atau `"keluar"` (dialog konfirmasi
+    /// keluar). Diubah dari popup close (centang "Ingat pilihan ini")
+    /// atau Pengaturan → Perilaku Window. Default `"tanya"` supaya
+    /// guru awam tidak kehilangan aplikasi tanpa sengaja.
+    #[serde(default = "default_perilaku_tutup")]
+    pub perilaku_tutup: String,
 }
 
 fn default_timezone() -> String {
@@ -128,6 +135,9 @@ fn default_adzan_city() -> String {
 fn default_adzan_qiroah() -> u8 {
     10
 }
+fn default_perilaku_tutup() -> String {
+    "tanya".to_string()
+}
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -157,6 +167,7 @@ impl Default for AppConfig {
             profile_range_fallback_id: 0,
             window_width: 0.0,
             window_height: 0.0,
+            perilaku_tutup: default_perilaku_tutup(),
         }
     }
 }
@@ -230,6 +241,9 @@ impl AppConfig {
         }
         if !matches!(self.theme.as_str(), "dark" | "dark-v1" | "light") {
             self.theme = "dark-v1".to_string();
+        }
+        if !matches!(self.perilaku_tutup.as_str(), "tanya" | "tray" | "keluar") {
+            self.perilaku_tutup = default_perilaku_tutup();
         }
         self.adzan_qiroah_minutes = self.adzan_qiroah_minutes.clamp(1, 60);
         // Kota bebas diperbolehkan (form isian di Pengaturan → Waktu
@@ -361,6 +375,31 @@ mod tests {
         .clamped();
         assert_eq!(c.window_width, 1280.0);
         assert_eq!(c.window_height, 800.0);
+    }
+
+    #[test]
+    fn perilaku_tutup_default_dan_invalid() {
+        // File lama tanpa field ini terbaca sebagai "tanya".
+        let c: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.perilaku_tutup, "tanya");
+        assert_eq!(AppConfig::default().perilaku_tutup, "tanya");
+        for ok in ["tanya", "tray", "keluar"] {
+            let c = AppConfig {
+                perilaku_tutup: ok.to_string(),
+                ..Default::default()
+            }
+            .clamped();
+            assert_eq!(c.perilaku_tutup, ok);
+        }
+        let c = AppConfig {
+            perilaku_tutup: "ngawur".to_string(),
+            ..Default::default()
+        }
+        .clamped();
+        assert_eq!(
+            c.perilaku_tutup, "tanya",
+            "nilai asing harus kembali ke tanya"
+        );
     }
 
     #[test]

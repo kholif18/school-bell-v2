@@ -51,8 +51,8 @@ dan jangan memaksa autostart — biarkan sinkronisasi di aplikasi
   `usr/share/school-bell/assets`). Paket `.deb`/`.rpm`/`.tar.gz` juga
   sudah ada (`packaging/build-packages.sh` → `dist/`, metadata di
   `Cargo.toml`). Arch-AUR: belum.
-- Update checker dari GitHub Releases (v1 punya): belum diporting.
-- Windows: out of scope v2.0 (fokus GNU/Linux sesuai permintaan).
+- Update checker sudah ada (tab Bantuan → Pembaruan, GitHub Releases).
+- Windows: belum siap — tray `ksni`/autostart XDG masih Linux; lihat `packaging/build-windows.md`. Jangan klaim `.exe/.msi` sebelum terverifikasi di Windows.
 
 ## Checklist rilis ke PC sekolah
 
