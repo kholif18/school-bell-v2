@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="School Bell" Language="1033" Version="2.1.0"
+           Manufacturer="Ravaa Creative" UpgradeCode="B7D8E5A2-8F63-4F2A-9C4E-5A1B2C3D4E5F">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="Versi School Bell yang lebih baru sudah terpasang." />
+    <Media Id="1" Cabinet="media1.cab" EmbedCab="yes" />
+    <Feature Id="MainFeature" Title="School Bell" Level="1">
+      <ComponentRef Id="AppExe" />
+      <ComponentRef Id="AssetsDefaultBell" />
+      <ComponentRef Id="AppShortcut" />
+    </Feature>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="School Bell">
+          <Component Id="AppExe" Guid="1A2B3C4D-1111-4A5B-8C9D-000000000001">
+            <File Id="SchoolBellExe" Name="school-bell.exe"
+                  Source="SchoolBell-2.1.0-win64\school-bell.exe" KeyPath="yes" />
+            <File Id="LibUnwindDll" Name="libunwind.dll"
+                  Source="SchoolBell-2.1.0-win64\libunwind.dll" />
+          </Component>
+          <Directory Id="AssetsFolder" Name="assets">
+            <Component Id="AssetsDefaultBell" Guid="1A2B3C4D-1111-4A5B-8C9D-000000000002">
+              <File Id="DefaultBell" Name="default_bell.wav"
+                    Source="SchoolBell-2.1.0-win64\assets\audio\default_bell.wav" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="AppProgramMenuFolder" Name="School Bell">
+          <Component Id="AppShortcut" Guid="1A2B3C4D-1111-4A5B-8C9D-000000000003">
+            <Shortcut Id="SchoolBellShortcut" Name="School Bell"
+                      Description="Bel sekolah otomatis"
+                      Target="[INSTALLFOLDER]school-bell.exe"
+                      WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveAppMenu" Directory="AppProgramMenuFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\Ravaa\SchoolBell" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+  </Product>
+</Wix>
